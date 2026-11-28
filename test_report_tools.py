@@ -8,6 +8,9 @@ Nothing is saved to a file.
 Run it with:  python test_report_tools.py
 """
 
+import os
+import sys
+
 import numpy as np
 import pandas as pd
 
@@ -18,7 +21,9 @@ from report_tools import (
     time_group_adjustments, wilson_interval,
 )
 
-SAMPLE_FILE = "data/chipsa69-white.pgn"
+# The private sample file for Part 2. Set the PRIVATE_PGN environment
+# variable to use a different path. If the file is missing, Part 2 is skipped.
+SAMPLE_FILE = os.environ.get("PRIVATE_PGN", "data/chipsa69-white.pgn")
 
 
 # ---------------------------------------------------------------------------
@@ -277,6 +282,10 @@ print()
 # ---------------------------------------------------------------------------
 # Part 2: the whole pipeline on the sample file
 # ---------------------------------------------------------------------------
+
+if not os.path.isfile(SAMPLE_FILE):
+    print("Skipped: the private PGN file was not found (set PRIVATE_PGN to its path)")
+    sys.exit(0)
 
 with open(SAMPLE_FILE, encoding="utf-8") as f:
     df, _ = parse_pgn(f.read())   # the info dict holds the username, so it is not printed

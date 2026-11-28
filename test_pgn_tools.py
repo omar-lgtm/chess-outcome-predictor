@@ -7,11 +7,16 @@ Part 2 reads the real sample file and prints a summary of it.
 Run it with:  python test_pgn_tools.py
 """
 
+import os
+import sys
+
 import pandas as pd
 
 from pgn_tools import parse_pgn
 
-SAMPLE_FILE = "data/chipsa69-white.pgn"
+# The private sample file for Part 2. Set the PRIVATE_PGN environment
+# variable to use a different path. If the file is missing, Part 2 is skipped.
+SAMPLE_FILE = os.environ.get("PRIVATE_PGN", "data/chipsa69-white.pgn")
 
 
 # ---------------------------------------------------------------------------
@@ -95,6 +100,10 @@ print()
 # ---------------------------------------------------------------------------
 # Part 2: summary of the real sample file
 # ---------------------------------------------------------------------------
+
+if not os.path.isfile(SAMPLE_FILE):
+    print("Skipped: the private PGN file was not found (set PRIVATE_PGN to its path)")
+    sys.exit(0)
 
 with open(SAMPLE_FILE, encoding="utf-8") as f:
     df, info = parse_pgn(f.read())
