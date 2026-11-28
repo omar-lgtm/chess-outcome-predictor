@@ -8,9 +8,6 @@
     "rating_diff",
     "white_rating",
     "black_rating",
-    "base_minutes",
-    "increment_seconds",
-    "rated",
     "pawns_white",
     "knights_white",
     "bishops_white",
@@ -109,13 +106,14 @@
     "ply"
   ],
   "ply_step": 5,
+  "min_ply": 5,
   "max_ply": 120,
   "sklearn_version": "1.6.1",
   "date": "2026-11-28",
   "settings": {
     "max_iter": 300,
     "early_stopping": false,
-    "learning_rate": 0.05,
-    "max_depth": 4
+    "learning_rate": 0.03,
+    "max_depth": 3
   }
 }

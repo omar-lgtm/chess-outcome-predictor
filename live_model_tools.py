@@ -125,8 +125,7 @@ def terminal_result(board):
     return None
 
 
-def predict_curve(moves_text, white_rating=None, black_rating=None, base_minutes=None,
-                  increment_seconds=None, rated=None, bundle=None, max_ply=None):
+def predict_curve(moves_text, white_rating=None, black_rating=None, bundle=None, max_ply=None):
     """
     Win probabilities after every ply of one game, from 0 (the start
     position) to the last ply (or max_ply). Returns a DataFrame with ply,
@@ -135,6 +134,7 @@ def predict_curve(moves_text, white_rating=None, black_rating=None, base_minutes
 
     Uses the with-ratings model when both ratings are given, otherwise the
     position-only model. Raises ValueError for empty or illegal moves.
+    Neither model uses the time control or the rated flag.
 
     Finished positions: where the board is checkmate, stalemate or
     insufficient material, the model's numbers are replaced by the real
@@ -159,8 +159,9 @@ def predict_curve(moves_text, white_rating=None, black_rating=None, base_minutes
     use_ratings = white_rating is not None and black_rating is not None
     model = bundle["with_ratings"] if use_ratings else bundle["position_only"]
     feature_names = meta["features_with_ratings" if use_ratings else "features_position_only"]
-    pre_game = dict(white_rating=white_rating, black_rating=black_rating,
-                    base_minutes=base_minutes, increment_seconds=increment_seconds, rated=rated)
+    # Only the ratings are passed; the time-control columns stay empty and
+    # are not among either model's features.
+    pre_game = dict(white_rating=white_rating, black_rating=black_rating)
 
     # Replay move by move, recording the position before any move (ply 0)
     # and after each move.

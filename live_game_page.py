@@ -5,14 +5,13 @@ The user pastes one game (a bare move list or a full PGN). The app shows
 the estimated chance of a white win, a draw and a black win after every
 ply, from live_model_tools.predict_curve, with the board at any chosen ply.
 
-Privacy: only the moves and four headers (WhiteElo, BlackElo, TimeControl
-and Event, for rated or casual) are read. Player names, sites, dates and
-every other header are ignored and never shown or cached.
+Privacy: only the moves and two headers (WhiteElo and BlackElo) are read.
+Player names, sites, dates, the time control and every other header are
+ignored and never shown or cached.
 """
 
 import hashlib
 import io
-import re
 from pathlib import Path
 
 import altair as alt
@@ -69,28 +68,6 @@ def header_rating(value):
     return rating if MIN_RATING <= rating <= MAX_RATING else None
 
 
-def parse_time_control(value):
-    """
-    PGN TimeControl in seconds ("600+5", or "600" for no increment) to
-    (base_minutes, increment_seconds). Anything else gives (None, None).
-    """
-    value = (value or "").strip()
-    match = re.fullmatch(r"(\d+)(?:\+(\d+))?", value)
-    if not match:
-        return None, None
-    return int(match.group(1)) / 60, int(match.group(2) or 0)
-
-
-def parse_rated(event):
-    """1 for a Lichess "Rated ..." event, 0 for "Casual ...", else None."""
-    event = (event or "").strip().lower()
-    if event.startswith("rated"):
-        return 1
-    if event.startswith("casual"):
-        return 0
-    return None
-
-
 def parse_game_text(text):
     """
     Read the first game in pasted text. Returns a dict with the main-line
@@ -126,16 +103,13 @@ def parse_game_text(text):
         san_moves.append(board.san(move))
         board.push(move)
 
+    # Only the two rating headers are read; every other header is ignored.
     headers = game.headers
-    base_minutes, increment_seconds = parse_time_control(headers.get("TimeControl"))
     return {
         "moves": moves,
         "san": san_moves,
         "white_rating": header_rating(headers.get("WhiteElo")),
         "black_rating": header_rating(headers.get("BlackElo")),
-        "base_minutes": base_minutes,
-        "increment_seconds": increment_seconds,
-        "rated": parse_rated(headers.get("Event")),
         "more_games": chess.pgn.read_game(stream, Visitor=QuietGameBuilder) is not None,
     }
 
@@ -183,10 +157,8 @@ def get_bundle():
 
 # Keyed only on the SAN moves and the numbers, never on the pasted text.
 @st.cache_data(show_spinner="Working out the win probabilities...")
-def cached_curve(moves_text, white_rating, black_rating, base_minutes,
-                 increment_seconds, rated):
-    return predict_curve(moves_text, white_rating, black_rating, base_minutes,
-                         increment_seconds, rated, bundle=get_bundle())
+def cached_curve(moves_text, white_rating, black_rating):
+    return predict_curve(moves_text, white_rating, black_rating, bundle=get_bundle())
 
 
 def load_example():
@@ -295,7 +267,7 @@ def render():
     if game["more_games"]:
         st.info("The text holds more than one game. Only the first game is used.")
 
-    # --- Ratings and time control ----------------------------------------
+    # --- Ratings ---------------------------------------------------------------
     # The widget keys include a short fingerprint of the text, so the boxes
     # are pre-filled again when a different game is pasted. The fingerprint
     # is a hash, not the text itself.
@@ -320,16 +292,9 @@ def render():
         reason = "a rating is missing" if use_ratings else "ratings are switched off"
         st.info(f"Using the position-only model, because {reason}. It looks at the board only.")
 
-    if game["base_minutes"] is not None:
-        st.caption(f"Time control from the PGN: {game['base_minutes']:g} min "
-                   f"+ {game['increment_seconds']} s per move.")
-    else:
-        st.caption("No time control was found, so the model treats it as unknown.")
-
     # --- The curve ------------------------------------------------------------
     try:
-        curve = cached_curve(" ".join(game["san"]), *ratings, game["base_minutes"],
-                             game["increment_seconds"], game["rated"])
+        curve = cached_curve(" ".join(game["san"]), *ratings)
     except (RuntimeError, OSError) as problem:
         st.error(f"The live-game models could not be loaded. {problem}")
         return
@@ -406,6 +371,9 @@ def render():
             "- The estimate is less reliable after move 60 (ply 120), because "
             "there is much less data there.\n"
             "- With ratings, the model also uses the rating gap between the players.\n"
+            "- The model does not use the time control. It learned mostly from games "
+            "of 5 minutes or longer, so estimates for bullet and blitz games are less "
+            "reliable.\n"
             "- Nothing you paste is stored or shown to anyone else, and player "
             "names in a pasted PGN are ignored."
         )

@@ -4,11 +4,13 @@ Quick checks for live_model_tools, on made-up games and tiny made-up models.
 Run it with:  python test_live_model_tools.py
 """
 
+import io
 import json
 import tempfile
 from pathlib import Path
 
 import chess
+import chess.pgn
 import joblib
 import numpy as np
 import pandas as pd
@@ -16,14 +18,16 @@ import sklearn
 from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.model_selection import GroupKFold
 
-from inplay_tools import feature_groups, split_rows
+from inplay_tools import feature_groups, position_features, split_rows
 from live_model_tools import (
     META_FILE, POSITION_ONLY_FILE, WITH_RATINGS_FILE, build_live_rows, load_bundle,
     ordered_features, predict_curve, terminal_result,
 )
 
 GROUPS = feature_groups()
-WITH_RATINGS = GROUPS["P3"] + ["ply"]
+# The saved models use no time-control or rated columns.
+TIME_COLUMNS = ["base_minutes", "increment_seconds", "rated"]
+WITH_RATINGS = [c for c in GROUPS["P3"] if c not in TIME_COLUMNS] + ["ply"]
 POSITION_ONLY = [c for c in GROUPS["P3"] if c not in GROUPS["P0"]] + ["ply"]
 PRE_GAME = {"white_rating": 1500, "black_rating": 1450, "base_minutes": 10,
             "increment_seconds": 0, "rated": 1}
@@ -105,7 +109,7 @@ with tempfile.TemporaryDirectory() as folder:
 print("Test 4 passed: a saved model reloads with identical predictions; version mismatch is refused")
 
 # Test 5: predict_curve.
-curve = predict_curve(GAME, 1500, 1450, 10, 0, 1, bundle=bundle)
+curve = predict_curve(GAME, 1500, 1450, bundle=bundle)
 assert list(curve["ply"]) == list(range(0, 25))              # 0 to the last ply
 assert np.allclose(curve[["p_black", "p_draw", "p_white"]].sum(axis=1), 1)
 assert np.allclose(curve["expected_score_white"], curve["p_white"] + 0.5 * curve["p_draw"])
@@ -143,16 +147,21 @@ except ValueError:
 print("Test 6 passed: the feature-order guard refuses a wrong order or a missing column")
 
 # Test 7: beyond_training is True only for plies after the stored max ply,
-# and missing time-control values reach the model as NaN.
+# and predict_curve no longer accepts any time-control argument.
 assert not curve["beyond_training"].any()                    # 24 plies, max_ply 120
 short_meta = {**bundle, "meta": {**meta, "max_ply": 10}}
-flagged = predict_curve(GAME, 1500, 1450, 10, 0, 1, bundle=short_meta)
+flagged = predict_curve(GAME, 1500, 1450, bundle=short_meta)
 assert flagged["beyond_training"].dtype == bool
 assert list(flagged["ply"][flagged["beyond_training"]]) == list(range(11, 25))
 assert np.allclose(flagged[["p_black", "p_draw", "p_white"]], curve[["p_black", "p_draw", "p_white"]])
-missing_time = predict_curve(GAME, 1500, 1450, bundle=bundle)   # no time control or rated
-assert np.allclose(missing_time[["p_black", "p_draw", "p_white"]].sum(axis=1), 1)
-print("Test 7 passed: beyond_training flags only plies after max_ply; missing values are allowed")
+for removed in ("base_minutes", "increment_seconds", "rated"):
+    try:
+        predict_curve(GAME, 1500, 1450, bundle=bundle, **{removed: 10})
+        raise AssertionError(f"predict_curve accepted {removed}")
+    except TypeError:
+        pass
+assert not set(TIME_COLUMNS) & set(WITH_RATINGS + POSITION_ONLY)
+print("Test 7 passed: beyond_training flags only plies after max_ply; no time-control inputs")
 
 # Test 8: finished positions get the real result; before_training marks plies 0 to 4.
 OPERA = ("1.e4 e5 2.Nf3 d6 3.d4 Bg4 4.dxe5 Bxf3 5.Qxf3 dxe5 6.Bc4 Nf6 7.Qb3 Qe7 "
@@ -177,11 +186,29 @@ assert not opera["before_training"].iloc[5:].any()
 print("Test 8 passed: checkmate, stalemate and bare kings give the real result; "
       "before_training is True for plies 0 to 4 only")
 
-# Test 9: with the saved models, non-terminal rows are unchanged from the
-# values printed before this change (Opera Game, no ratings, 3 decimals).
-real = predict_curve(OPERA, bundle=load_bundle("."))
-expected = {10: (0.525, 0.048, 0.427), 20: (0.575, 0.038, 0.388), 30: (0.610, 0.034, 0.356)}
-for ply, values in expected.items():
-    row = real.iloc[ply]
-    assert tuple(round(row[c], 3) for c in ("p_white", "p_draw", "p_black")) == values, ply
-print("Test 9 passed: the saved models give the same numbers as before at plies 10, 20 and 30")
+# Test 9: with the saved models, every non-terminal row is exactly the
+# model's own prediction (only finished positions are replaced).
+saved = load_bundle(".")
+real = predict_curve(OPERA, bundle=saved)
+board, feature_rows = chess.Board(), []
+for ply, move in enumerate([None] + [m for m in chess.pgn.read_game(io.StringIO(OPERA)).mainline_moves()]):
+    if move is not None:
+        board.push(move)
+    feature_rows.append({"ply": ply, **position_features(board)})
+X = ordered_features(pd.DataFrame(feature_rows).astype(float),
+                     saved["meta"]["features_position_only"], saved["position_only"])
+raw = saved["position_only"].predict_proba(X)
+names = [saved["meta"]["classes"][str(int(c))] for c in saved["position_only"].classes_]
+open_rows = real["terminal_result"].isna().to_numpy()
+for label in ("black", "draw", "white"):
+    assert np.array_equal(real[f"p_{label}"].to_numpy()[open_rows], raw[open_rows, names.index(label)])
+print("Test 9 passed: non-terminal rows are exactly the saved model's predictions")
+
+# Test 10: sanity check with ratings 1500 and 1500 in two quiet openings:
+# P(black) stays between 0.35 and 0.60 at plies 5 to 10.
+for moves in ("1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7",
+              "1.d4 d5 2.c4 e6 3.Nc3 Nf6 4.Bg5 Be7"):
+    opening = predict_curve(moves, 1500, 1500, bundle=saved)
+    p_black = opening.loc[opening["ply"].between(5, 10), "p_black"]
+    assert len(p_black) > 0 and p_black.between(0.35, 0.60).all(), p_black.round(3).tolist()
+print("Test 10 passed: P(black) stays between 0.35 and 0.60 in two quiet openings at equal ratings")

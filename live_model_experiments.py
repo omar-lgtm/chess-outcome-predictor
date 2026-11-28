@@ -12,8 +12,13 @@ Steps:
    pooled logistic regression and a ratings-only baseline; score once on the
    test rows; save the two gradient boosting models and their metadata.
 4. Report by ply bucket, compare with the per-checkpoint models, check
-   positions between the grid plies, calibration, behaviour over the game,
-   paired bootstrap by game and permutation importance.
+   positions between the grid plies, calibration, behaviour over the game
+   and paired bootstrap by game. (Permutation importance is skipped.)
+
+Neither saved model uses the time control or the rated flag. An earlier
+version did, and learned from about 200 unusual short-time-control games
+that a base time under 5 minutes means Black wins, which made Chess.com
+3-minute games show about 65 to 69 percent for Black at every ply.
 
 Run it with:  python live_model_experiments.py
 """
@@ -36,7 +41,7 @@ from sklearn.model_selection import GroupKFold
 from general_experiments import (
     CLASSES, DATA_PATH, calibration_table, drop_duplicate_ids, encode_labels,
     make_pipeline, model_proba, multiclass_log_loss, paired_bootstrap, parse_increment,
-    per_game_log_loss, permutation_importance_log_loss, scores, settings_text,
+    per_game_log_loss, scores, settings_text,
     split_like_original,
 )
 from inplay_tools import check_no_leakage, feature_groups, split_rows
@@ -54,10 +59,14 @@ MAX_MODEL_MB = 20
 RANDOM_STATE = 42
 
 GROUPS = feature_groups()
-WITH_RATINGS = GROUPS["P3"] + ["ply"]
+# The time control and rated flag are left out of both saved models (see
+# the note at the top). The ratings-only baseline is unchanged.
+TIME_COLUMNS = ["base_minutes", "increment_seconds", "rated"]
+WITH_RATINGS = [c for c in GROUPS["P3"] if c not in TIME_COLUMNS] + ["ply"]
 POSITION_ONLY = [c for c in GROUPS["P3"] if c not in GROUPS["P0"]] + ["ply"]
 RATINGS_ONLY = GROUPS["P0"] + ["ply"]
-GRID = [{"learning_rate": rate, "max_depth": depth} for rate in (0.05, 0.1) for depth in (4, 6)]
+# The previous best (0.05, depth 4) was at the edge of the old grid.
+GRID = [{"learning_rate": rate, "max_depth": depth} for rate in (0.03, 0.05) for depth in (3, 4)]
 BUCKETS = [("5 to 20", 20), ("25 to 40", 40), ("45 to 60", 60), ("65 to 90", 90), ("95 to 120", 120)]
 PRE_GAME_COLUMNS = ["white_rating", "black_rating", "base_minutes", "increment_seconds", "rated"]
 
@@ -153,8 +162,14 @@ def main():
     # --- b) Feature sets ---------------------------------------------------------------
     for columns in (WITH_RATINGS, POSITION_ONLY, RATINGS_ONLY):
         check_no_leakage(columns)
+    # Second guard: the saved models must not see the time control or rated flag.
+    for columns in (WITH_RATINGS, POSITION_ONLY):
+        used = [c for c in columns if c in TIME_COLUMNS]
+        if used:
+            raise ValueError(f"Time-control columns in a saved model's features: {used}")
     print(f"WITH RATINGS: {len(WITH_RATINGS)} features; POSITION ONLY: {len(POSITION_ONLY)}; "
-          f"ratings-only baseline: {len(RATINGS_ONLY)}. All pass the leakage guard.")
+          f"ratings-only baseline: {len(RATINGS_ONLY)}. All pass the leakage guard, and "
+          "neither saved model uses the time control or rated flag.")
     y_dev = encode_labels(dev["winner"])
     y_test = test["winner"].to_numpy()
 
@@ -200,6 +215,7 @@ def main():
         "features_with_ratings": WITH_RATINGS,
         "features_position_only": POSITION_ONLY,
         "ply_step": STEP,
+        "min_ply": STEP,
         "max_ply": MAX_PLY,
         "sklearn_version": sklearn.__version__,
         "date": datetime.date.today().isoformat(),
@@ -325,13 +341,8 @@ def main():
         print(f"{a} minus {b}: {r['mean_diff']:.4f} (95% range {r['low']:.4f} to {r['high']:.4f}; "
               "negative = first is better)")
 
-    # --- k) Permutation importance ---------------------------------------------------------------
-    print("\n=== Permutation importance, WITH RATINGS (test rows, 3 repeats, top 10) ===", flush=True)
-    start = time.perf_counter()
-    importance = permutation_importance_log_loss(
-        models["GB with ratings"][0], test[WITH_RATINGS], y_test, n_repeats=3)
-    print(importance.head(10).round(4).to_string(index=False))
-    print(f"(took {time.perf_counter() - start:.0f} s)")
+    # --- k) Permutation importance (skipped in this run to save time) ---------------------------
+    print("\nPermutation importance was skipped in this run to save time (about 4 minutes).")
 
     # --- l) Chart --------------------------------------------------------------------------------
     try:

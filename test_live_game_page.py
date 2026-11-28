@@ -12,7 +12,6 @@ from streamlit.testing.v1 import AppTest
 from analysis_page import GAMES_KEY, games_fingerprint
 from live_game_page import (
     APP_DIR, MAX_PLIES, OPERA_GAME, TEXT_KEY, biggest_swings, parse_game_text,
-    parse_time_control,
 )
 from live_model_tools import load_bundle, predict_curve
 
@@ -24,13 +23,14 @@ LOYD = ("1.e3 a5 2.Qh5 Ra6 3.Qxa5 h5 4.Qxc7 Rah6 5.h4 f6 6.Qxd7+ Kf7 7.Qxb7 Qd3 
 bundle = load_bundle(APP_DIR)
 
 
-def made_up_pgn(white_elo, black_elo, moves="1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 *"):
+def made_up_pgn(white_elo, black_elo, moves="1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 *",
+                event="Rated Blitz game", time_control="300+3"):
     """A PGN with made-up names and headers around the given moves."""
     return (
-        '[Event "Rated Blitz game"]\n[Site "Somewhere"]\n[Date "2020.01.01"]\n'
+        f'[Event "{event}"]\n[Site "Somewhere"]\n[Date "2020.01.01"]\n'
         '[White "Zebedee Testplayer"]\n[Black "Quentin Madeupname"]\n'
         f'[WhiteElo "{white_elo}"]\n[BlackElo "{black_elo}"]\n'
-        '[TimeControl "300+3"]\n\n' + moves
+        f'[TimeControl "{time_control}"]\n\n' + moves
     )
 
 
@@ -44,10 +44,9 @@ assert len(game["san"]) == 33 and game["san"][-1] == "Rd8#"
 assert game["white_rating"] is None and not game["more_games"]
 pgn = parse_game_text(made_up_pgn("1800", "?") + "\n\n1.d4 d5 *")
 assert pgn["white_rating"] == 1800 and pgn["black_rating"] is None
-assert pgn["rated"] == 1 and pgn["more_games"]
-assert parse_time_control("600+5") == (10, 5)
-assert parse_time_control("600") == (10, 0)
-assert parse_time_control("-") == (None, None)
+assert pgn["more_games"]
+# Only the moves and the two ratings are read from the headers.
+assert set(pgn) == {"moves", "san", "white_rating", "black_rating", "more_games"}
 for bad in ("hello world", "e4 e5 Ke3", "e4 " * 40000, SHUFFLE * 80):
     try:
         parse_game_text(bad)
@@ -132,8 +131,7 @@ at = paste(made_up_pgn("1800", "1800"))
 assert not at.exception
 text = shown_text(at)
 assert "Using the ratings model" in text and "White 1800, Black 1800" in text
-assert "5 min" in text
-for private in ("Zebedee", "Quentin", "Somewhere", "2020"):
+for private in ("Zebedee", "Quentin", "Somewhere", "2020", "300+3"):
     assert private not in text
 checkbox = [c for c in at.checkbox if c.label == "Use ratings"][0]
 checkbox.uncheck().run()
@@ -202,3 +200,23 @@ for at_ply in (OPERA_GAME, LOYD):
     plies = [ply for ply, *_ in biggest_swings(curve, parse_game_text(at_ply)["san"])]
     assert len(plies) == 3 and min(plies) > 5
 print("Test 10 passed: the biggest swings never use plies before the model's range")
+
+# Test 11: the same moves and ratings give identical estimates whatever
+# TimeControl or Event headers the pasted PGN has.
+RUY = "1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7 *"
+results = []
+for event, time_control in [("Live Chess", "180"), ("Live Chess", "600+5"), ("Live Chess", "60"),
+                            ("Rated Blitz game", "300+0"), ("Casual Bullet game", "-")]:
+    pgn_text = made_up_pgn("1500", "1500", RUY, event=event, time_control=time_control)
+    # The page: the three numbers it shows (at the last ply) and the chart data.
+    at = paste(pgn_text)
+    assert not at.exception and "Using the ratings model" in shown_text(at)
+    shown = [m.value for m in at.tabs[2].metric]
+    # The same path the page uses: parse the text, then predict_curve.
+    parsed = parse_game_text(pgn_text)
+    curve = predict_curve(" ".join(parsed["san"]), parsed["white_rating"],
+                          parsed["black_rating"], bundle=bundle)
+    results.append((shown, curve))
+for shown, curve in results[1:]:
+    assert shown == results[0][0] and curve.equals(results[0][1])
+print("Test 11 passed: TimeControl and Event headers do not change the estimates")
