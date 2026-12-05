@@ -1,5 +1,7 @@
 # Chess Outcome Predictor
 
+[![tests](https://github.com/omar-lgtm/chess-outcome-predictor/actions/workflows/tests.yml/badge.svg)](https://github.com/omar-lgtm/chess-outcome-predictor/actions/workflows/tests.yml)
+
 I built this project to see how far simple models can go in predicting chess results. It is a Streamlit app with three parts: a pre-game prediction from the two players' ratings, an analysis of a player's own games uploaded as a PGN file, and a "Live game" view that estimates the chances of a white win, a draw and a black win after every move of a pasted game. Along the way I compared the models I shipped with alternatives and baselines, and I note below what did not work.
 
 **Live demo:** https://chess-outcome-predictor.streamlit.app/
@@ -130,6 +132,15 @@ streamlit run app.py
 ```
 
 The app opens at http://localhost:8501.
+
+### Run with Docker
+
+```bash
+docker build -t chess-outcome-predictor .
+docker run --rm -p 8501:8501 chess-outcome-predictor
+```
+
+Then open http://localhost:8501.
 
 To rerun the experiments, download `games.csv` from the Kaggle dataset [Chess Game Dataset (Lichess)](https://www.kaggle.com/datasets/datasnaek/chess) and save it as `data/games.csv` (the `data/` folder is git-ignored). The charts need matplotlib, which the app does not:
 

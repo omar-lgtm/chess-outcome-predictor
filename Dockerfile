@@ -1,0 +1,20 @@
+FROM python:3.13-slim
+
+WORKDIR /app
+
+# Install the dependencies first, so this layer is reused when only the code changes.
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Only what the app needs: the modules app.py imports (directly or
+# indirectly), the saved models, the chart shown in the first tab and the theme.
+COPY app.py analysis_page.py live_game_page.py calculator_tools.py eval_tools.py \
+     report_tools.py pgn_tools.py inplay_tools.py live_model_tools.py ./
+COPY chess_model.joblib live_model_with_ratings.joblib live_model_position_only.joblib \
+     live_model_meta.json ./
+COPY images/accuracy_by_gap.png images/
+COPY .streamlit/ .streamlit/
+
+EXPOSE 8501
+
+CMD ["streamlit", "run", "app.py", "--server.address=0.0.0.0", "--server.port=8501"]

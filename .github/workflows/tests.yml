@@ -1,0 +1,47 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    env:
+      # The private PGN is not in the repository, so the tests that need it
+      # skip that part.
+      PRIVATE_PGN: does-not-exist.pgn
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install requirements
+        run: pip install -r requirements.txt
+
+      # No extra packages are needed: every test passes with requirements.txt
+      # alone (checked in a fresh environment).
+
+      - name: Test pgn_tools
+        run: python test_pgn_tools.py
+      - name: Test report_tools
+        run: python test_report_tools.py
+      - name: Test ml_tools
+        run: python test_ml_tools.py
+      - name: Test eval_tools
+        run: python test_eval_tools.py
+      - name: Test calculator_tools and the personal odds section
+        run: python test_calculator_tools.py
+      - name: Test general_experiments helpers
+        run: python test_general_experiments.py
+      - name: Test inplay_tools
+        run: python test_inplay_tools.py
+      - name: Test live_model_tools
+        run: python test_live_model_tools.py
+      - name: Test the Live game tab
+        run: python test_live_game_page.py
