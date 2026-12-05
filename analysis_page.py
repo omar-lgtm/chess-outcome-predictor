@@ -9,6 +9,7 @@ their rating gaps alone would predict, by opening, time control and year.
 import pandas as pd
 import streamlit as st
 
+from data_quality import quality_checks
 from pgn_tools import parse_pgn
 from report_tools import add_groupings, build_report, clean_games
 
@@ -180,11 +181,20 @@ def render():
     upload_id = getattr(uploaded, "file_id", None) or (uploaded.name, uploaded.size)
     store_games(text, player, upload_id)
 
-    show_report(report)
+    # The clean games table (cached, no names) for the "Data quality" expander.
+    games, _ = cached_clean_games(text, player)
+    show_report(report, games)
     session_games_controls(upload_id)
 
 
-def show_report(report):
+def quality_style(status):
+    """CSS for one status cell of the data-quality table, in the result tints."""
+    tint = {"ok": RESULT_TINTS["win"], "note": RESULT_TINTS["draw"],
+            "warning": RESULT_TINTS["loss"]}.get(status)
+    return f"background-color: {tint}; color: #1F2933" if tint else ""
+
+
+def show_report(report, games=None):
     """Show the metrics, chart, tables and explanation for one report."""
     parse_info = report["parse_info"]
     clean_info = report["clean_info"]
@@ -203,6 +213,10 @@ def show_report(report):
             f"{unreadable} games in the file were skipped before cleaning "
             "(other players' games, missing ratings, unusual results or dates)."
         )
+    if games is not None:
+        with st.expander("Data quality"):
+            table = quality_checks(games, parse_info, clean_info)
+            st.dataframe(table.style.map(quality_style, subset=["status"]), hide_index=True)
 
     # --- Rating over time --------------------------------------------------
     st.subheader("Your rating by month")
