@@ -36,6 +36,12 @@ GROUPS = [
 ]
 
 
+# Groups that are computed but never reported. Setting the move number and
+# side to move to "typical" values is a crude comparison (side to move is
+# just 0 or 1), so this group is left out of every explanation.
+HIDDEN_GROUPS = ("Move number and side to move",)
+
+
 def load_baselines(path=BASELINES_FILE):
     """The stored median of every feature, as a dict."""
     return json.loads(Path(path).read_text(encoding="utf-8"))["medians"]
@@ -67,7 +73,8 @@ def explain_ply(bundle, features_row, use_ratings, top=3, terminal=False, baseli
     where change is White's expected score with the real features minus
     with that group set to the training medians, in percentage points.
     Returns [] for plies outside the model's range or finished positions.
-    top limits the list (None for every group).
+    top limits the list (None for every group). The groups in HIDDEN_GROUPS
+    are never returned.
     """
     meta = bundle["meta"]
     ply = int(features_row["ply"])
@@ -88,6 +95,6 @@ def explain_ply(bundle, features_row, use_ratings, top=3, terminal=False, baseli
     scores = _expected_white(model, meta, X)
 
     changes = [(label, float(100 * (scores[0] - scores[i + 1])))
-               for i, label in enumerate(groups)]
+               for i, label in enumerate(groups) if label not in HIDDEN_GROUPS]
     changes.sort(key=lambda pair: abs(pair[1]), reverse=True)
     return changes if top is None else changes[:top]

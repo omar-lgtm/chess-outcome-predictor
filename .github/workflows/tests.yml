@@ -45,3 +45,9 @@ jobs:
         run: python test_live_model_tools.py
       - name: Test the Live game tab
         run: python test_live_game_page.py
+      - name: Test the SQL version of the report
+        run: python test_games_db.py
+      - name: Test the data-quality report
+        run: python test_data_quality.py
+      - name: Test the live-model explanations
+        run: python test_live_explain.py

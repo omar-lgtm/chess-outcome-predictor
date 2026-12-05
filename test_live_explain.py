@@ -10,7 +10,7 @@ import chess
 from streamlit.testing.v1 import AppTest
 
 from inplay_tools import position_features
-from live_explain import GROUPS, explain_ply, feature_groups, load_baselines
+from live_explain import GROUPS, HIDDEN_GROUPS, explain_ply, feature_groups, load_baselines
 from live_game_page import APP_DIR, OPERA_GAME, TEXT_KEY, parse_game_text
 from live_model_tools import load_bundle
 
@@ -76,3 +76,20 @@ assert any("It is not an engine evaluation" in c.value for c in at.tabs[2].capti
 [s for s in at.tabs[2].slider if s.label.startswith("Ply")][0].set_value(33).run()   # checkmate
 assert not at.exception and "**What the model is leaning on**" not in [m.value for m in at.tabs[2].markdown]
 print("Test 5 passed: the page shows three lines and the note, and none at the checkmate")
+
+# Test 6: the "Move number and side to move" group is never reported, at any
+# ply of the Opera Game, with or without ratings, nor on the page.
+hidden = HIDDEN_GROUPS[0]
+assert hidden == "Move number and side to move"
+for ply in range(5, 33):
+    for ratings in ((None, None), (1500, 1700)):
+        labels = [label for label, _ in explain_ply(bundle, features_at(ply, *ratings),
+                                                    use_ratings=ratings[0] is not None, top=None)]
+        assert hidden not in labels and len(labels) == (8 if ratings[0] else 7), (ply, labels)
+for ply in (10, 20, 30):
+    [s for s in at.tabs[2].slider if s.label.startswith("Ply")][0].set_value(ply).run()
+    assert not at.exception
+    page_lines = " ".join(m.value for m in at.tabs[2].markdown if " points for " in m.value
+                          or " point for " in m.value)
+    assert page_lines and hidden not in page_lines
+print("Test 6 passed: the move-number group never appears, in any explanation or on the page")
