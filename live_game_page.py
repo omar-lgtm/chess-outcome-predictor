@@ -22,6 +22,8 @@ import pandas as pd
 import streamlit as st
 
 from analysis_page import RESULT_COLOURS
+from inplay_tools import position_features
+from live_explain import explain_ply
 from live_model_tools import load_bundle, predict_curve
 
 # The model files sit next to this file, wherever the app is started from.
@@ -342,6 +344,21 @@ def render():
         col1.metric("White wins", f"{row['p_white']:.0%}")
         col2.metric("Draw", f"{row['p_draw']:.0%}")
         col3.metric("Black wins", f"{row['p_black']:.0%}")
+
+        # What the model leaned on: each feature group set to typical values
+        # in turn (see live_explain.py). Not shown after ply 120.
+        features = {"ply": selected, **position_features(
+            board, white_rating=ratings[0], black_rating=ratings[1])}
+        leaning = explain_ply(get_bundle(), features, use_ratings=ratings[0] is not None)
+        if leaning:
+            st.markdown("**What the model is leaning on**")
+            st.markdown("\n".join(
+                f"- {label}: +{round(abs(change))} point{'' if round(abs(change)) == 1 else 's'} "
+                f"for {'White' if change >= 0 else 'Black'}"
+                for label, change in leaning))
+            st.caption("This shows what the model leaned on in this position. It is not an "
+                       "engine evaluation and the parts do not add up exactly.")
+
     # st.image accepts an SVG string in this Streamlit version.
     st.image(chess.svg.board(board, lastmove=last_move, size=380), width=380,
              caption=f"Board after ply {selected}",
