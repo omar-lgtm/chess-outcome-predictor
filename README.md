@@ -125,6 +125,38 @@ The large models also beat the first ones here (with ratings: log loss -0.0252, 
 - **Classical games are too few to read** (134 games in October 2021).
 - **The calibration error is the 5-bin version on P(White wins)** only; it says nothing direct about draws.
 
+## Neural network experiment
+
+I also tried a small convolutional network that reads the board directly (17 planes of 8 by 8: one per piece type and colour, castling rights and side to move). It was trained on a seeded half of the training games (560,270 positions) because a full epoch took too long on a laptop CPU, with one seed and no tuning, and scored once on October 2021.
+
+| Model | Log loss | Brier | Accuracy | Calibration error |
+| --- | --- | --- | --- | --- |
+| Network A: board only | 0.8210 | 0.5113 | 0.5699 | 0.0066 |
+| Network B: board and ratings | 0.8138 | 0.5042 | 0.5825 | 0.0366 |
+| Network C: board, ratings and hand-made features | 0.7991 | 0.4924 | 0.6006 | 0.0105 |
+| Large boosting, position only | 0.8073 | 0.5013 | 0.5835 | 0.0044 |
+| Large boosting, with ratings (in the app) | 0.7924 | 0.4895 | 0.6023 | 0.0045 |
+| Average of network C and large boosting with ratings | 0.7928 | 0.4893 | 0.6036 | 0.0097 |
+
+No network beat the hand-made features with gradient boosting. Network C minus boosting with ratings is +0.0070 in log loss (95% range +0.0057 to +0.0081), network A minus boosting position only +0.0130 (+0.0117 to +0.0143), and averaging network C with boosting did not help (+0.0011, range +0.0005 to +0.0017). Caveats: one seed, half the training games, a small network, no tuning, and one test month, so this says only that this network did not beat boosting, not that a network cannot.
+
+![Neural network validation loss per epoch](docs/nn_curve.png)
+
+## Calibration and error analysis
+
+**Post-hoc calibration.** Three calibrators (temperature scaling, per-class isotonic regression and a single logit shift between White and Black) were fitted on a separate month, August 2021, and compared by 5-fold cross-validation grouped by game within August. None beat leaving the model alone (cross-validated log loss 0.7899 for both no calibration and temperature scaling). On October 2021, used here a second time for analysis only, temperature scaling changed log loss by -0.0006 (95% range -0.0007 to -0.0005): real but negligible. The large model is already well calibrated on Lichess.
+
+**Platform shift.** The August calibrator does not fix the Chess.com bias: on one player's games the mean expected White score moves from 0.5641 to 0.5651 against a real 0.6095. A one-parameter shift fitted on the player's earlier games and scored on the later ones overshoots (expected 0.61 against a real 0.591), and its effect on log loss depends on how games are weighted (0.7293 against 0.7318 per position, but +0.0053 worse per game, 95% range +0.0001 to +0.0108). So a personal correction is not a reliable fix either.
+
+**Where the large model goes wrong** (October 2021, the large model with ratings, analysis only):
+
+- **Games that end on time:** 36.61% of positions but 38.05% of the total log loss (log loss 0.8236 against 0.7744).
+- **Strong players:** average rating over 2100 has log loss 0.8414, the worst rating band.
+- **Close rating gaps:** gaps of 0 to 50 points are 62.98% of positions and 64.3% of the loss; gaps over 200 are the easiest (0.6073).
+- **Draws:** the predicted draw rate tracks the real one by ply band (for example 0.1029 against 0.1014 at plies 65 to 90), but draw is the most likely class in only 0.39% of positions. Calling a draw when P(draw) is at least 0.25 catches 9.01% of draws with 35.53% precision.
+
+![Reliability of the large model with ratings](docs/reliability.png)
+
 ## What I tested and what I found
 
 **Pre-game.** The rating gap carries almost all the information. Adding both ratings, the time control, the rated flag and the opening each moved test log loss by less than 0.003 (logistic regression: 0.7722, 0.7704, 0.7705, 0.7693; gradient boosting: 0.7745, 0.7721, 0.7731, 0.7721). Permutation importance agrees: the rating gap scores 0.094, the individual ratings about 0.007 to 0.009, and the opening about 0.003. A paired bootstrap of the soft voting ensemble minus the saved model gives -0.0017 (95% range -0.0055 to 0.0018), so the more complex models are not reliably better. The opening is only known after the first moves, so I count it as early-game information rather than pre-game information.
@@ -189,7 +221,7 @@ The game report in the "Analyse your games" tab can also be made with SQL. `game
 
 ## Tests and CI
 
-Every push and pull request to `main` runs the test scripts on GitHub Actions (`.github/workflows/tests.yml`): Python 3.13 on Ubuntu, `pip install -r requirements.txt`, then one step per test script. The scripts use made-up games, the public-domain Opera Game and the saved models. `test_pgn_tools.py` and `test_report_tools.py` also have a second part that reads a private PGN file; on GitHub it is missing, so they run the made-up tests, print a line saying the second part was skipped, and finish normally. Set the `PRIVATE_PGN` environment variable to point them at your own PGN file. `test_big_data_tools.py` needs pyarrow, so it runs locally only.
+Every push and pull request to `main` runs the test scripts on GitHub Actions (`.github/workflows/tests.yml`): Python 3.13 on Ubuntu, `pip install -r requirements.txt`, then one step per test script. The scripts use made-up games, the public-domain Opera Game and the saved models. `test_pgn_tools.py` and `test_report_tools.py` also have a second part that reads a private PGN file; on GitHub it is missing, so they run the made-up tests, print a line saying the second part was skipped, and finish normally. Set the `PRIVATE_PGN` environment variable to point them at your own PGN file. `test_big_data_tools.py` needs fsspec, which comes with huggingface_hub and is not in `requirements.txt`, so it runs locally only.
 
 ## Run it locally and reproduce the experiments
 
