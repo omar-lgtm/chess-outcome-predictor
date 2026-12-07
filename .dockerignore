@@ -1,7 +1,15 @@
 .git
 .venv
 data
-docs
+docs/*
+!docs/fresh_test_results.csv
+!docs/large_model_results.csv
+!docs/nn_results.csv
+!docs/external_check_results.csv
+!docs/fresh_test_curve.png
+!docs/large_model_curve.png
+!docs/nn_curve.png
+!docs/reliability.png
 __pycache__
 *.pgn
 *.tree

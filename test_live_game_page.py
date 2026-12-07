@@ -162,7 +162,7 @@ games = pd.DataFrame({
 })
 at = new_app(games)
 assert not at.exception
-assert [t.label for t in at.tabs] == ["Predict a game", "Analyse your games", "Live game"]
+assert [t.label for t in at.tabs] == ["Predict a game", "Analyse your games", "Live game", "Results"]
 assert {"White wins", "Black wins", "Draw"} <= {m.label for m in at.tabs[0].metric}
 assert "General model" in [s.value for s in at.tabs[0].subheader]
 assert "Analyse your games" in [h.value for h in at.tabs[1].header]

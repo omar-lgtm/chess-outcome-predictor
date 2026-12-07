@@ -14,6 +14,7 @@ import streamlit as st
 
 import analysis_page
 import live_game_page
+import results_page
 from analysis_page import RESULT_COLOURS
 from calculator_tools import (
     MIN_GAMES, MIN_SIMILAR, bootstrap_param_sets, default_rating, general_odds,
@@ -214,7 +215,7 @@ st.write(
     "from the two players' ratings."
 )
 
-tab1, tab2, tab3 = st.tabs(["Predict a game", "Analyse your games", "Live game"])
+tab1, tab2, tab3, tab4 = st.tabs(["Predict a game", "Analyse your games", "Live game", "Results"])
 
 with tab1:
     # ---------------------------------------------------------------------------
@@ -300,3 +301,6 @@ with tab2:
 
 with tab3:
     live_game_page.render()
+
+with tab4:
+    results_page.render()
