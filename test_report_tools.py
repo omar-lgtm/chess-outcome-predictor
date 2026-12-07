@@ -10,6 +10,7 @@ Run it with:  python test_report_tools.py
 
 import os
 import sys
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -21,9 +22,21 @@ from report_tools import (
     time_group_adjustments, wilson_interval,
 )
 
-# The private sample file for Part 2. Set the PRIVATE_PGN environment
-# variable to use a different path. If the file is missing, Part 2 is skipped.
-SAMPLE_FILE = os.environ.get("PRIVATE_PGN", "data/chipsa69-white.pgn")
+# The private sample file for Part 2: the PRIVATE_PGN environment variable if
+# it is set, otherwise the single .pgn file in data/. If no file is found,
+# Part 2 is skipped. The path itself is never printed.
+
+
+def find_pgn():
+    """The private PGN path, or None."""
+    if os.environ.get("PRIVATE_PGN"):
+        path = Path(os.environ["PRIVATE_PGN"])
+        return path if path.is_file() else None
+    found = sorted(Path("data").glob("*.pgn"))
+    return found[0] if len(found) == 1 else None
+
+
+SAMPLE_FILE = find_pgn()
 
 
 # ---------------------------------------------------------------------------
@@ -283,7 +296,7 @@ print()
 # Part 2: the whole pipeline on the sample file
 # ---------------------------------------------------------------------------
 
-if not os.path.isfile(SAMPLE_FILE):
+if SAMPLE_FILE is None:
     print("Skipped: the private PGN file was not found (set PRIVATE_PGN to its path)")
     sys.exit(0)
 

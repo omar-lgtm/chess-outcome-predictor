@@ -53,3 +53,40 @@ jobs:
         run: python test_live_explain.py
       - name: Test the Results tab
         run: python test_results_page.py
+
+      # fsspec is not in requirements.txt: the app does not need it, only the
+      # big-data test does. Without it that test skips itself.
+      - name: pip install fsspec (needed only by test_big_data_tools.py)
+        run: pip install fsspec
+      - name: Test big_data_tools
+        run: python test_big_data_tools.py
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the image
+        run: docker build -t chess-app .
+
+      - name: Start the app container
+        run: docker run -d --name chess-app -p 8501:8501 chess-app
+
+      - name: Wait for the health check (up to 90 seconds)
+        run: |
+          for i in $(seq 1 45); do
+            if curl -fsS http://localhost:8501/_stcore/health; then
+              echo
+              echo "The app answered after about $((i * 2)) seconds"
+              docker logs chess-app
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "The app did not answer within 90 seconds"
+          docker logs chess-app
+          exit 1
+
+      - name: Stop the container
+        if: always()
+        run: docker stop chess-app || true

@@ -6,8 +6,15 @@ Run it with:  python test_big_data_tools.py
 """
 
 import re
+import sys
 import tempfile
 from pathlib import Path
+
+try:
+    import fsspec  # noqa: F401  (not in requirements.txt; CI installs it for this test)
+except ImportError:
+    print("Skipped: fsspec is not installed (pip install fsspec to run test_big_data_tools.py)")
+    sys.exit(0)
 
 import pandas as pd
 import pyarrow as pa
