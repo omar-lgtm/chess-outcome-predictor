@@ -20,7 +20,7 @@ from sklearn.model_selection import GroupKFold
 
 from inplay_tools import feature_groups, position_features, split_rows
 from live_model_tools import (
-    META_FILE, POSITION_ONLY_FILE, WITH_RATINGS_FILE, build_live_rows, load_bundle,
+    APP_MODELS, META_FILE, POSITION_ONLY_FILE, WITH_RATINGS_FILE, build_live_rows, load_bundle,
     ordered_features, predict_curve, terminal_result,
 )
 
@@ -188,7 +188,7 @@ print("Test 8 passed: checkmate, stalemate and bare kings give the real result; 
 
 # Test 9: with the saved models, every non-terminal row is exactly the
 # model's own prediction (only finished positions are replaced).
-saved = load_bundle(".")
+saved = load_bundle(".", models=APP_MODELS)          # the models the app uses
 real = predict_curve(OPERA, bundle=saved)
 board, feature_rows = chess.Board(), []
 for ply, move in enumerate([None] + [m for m in chess.pgn.read_game(io.StringIO(OPERA)).mainline_moves()]):

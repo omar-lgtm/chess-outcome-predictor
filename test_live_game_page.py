@@ -13,14 +13,14 @@ from analysis_page import GAMES_KEY, games_fingerprint
 from live_game_page import (
     APP_DIR, MAX_PLIES, OPERA_GAME, TEXT_KEY, biggest_swings, parse_game_text,
 )
-from live_model_tools import load_bundle, predict_curve
+from live_model_tools import APP_MODELS, load_bundle, predict_curve
 
 # A legal knight shuffle: 4 plies per round that bring the board back.
 SHUFFLE = "Nf3 Nf6 Ng1 Ng8 "
 # Sam Loyd's ten-move stalemate game (public domain).
 LOYD = ("1.e3 a5 2.Qh5 Ra6 3.Qxa5 h5 4.Qxc7 Rah6 5.h4 f6 6.Qxd7+ Kf7 7.Qxb7 Qd3 "
         "8.Qxb8 Qh7 9.Qxc8 Kg6 10.Qe6")
-bundle = load_bundle(APP_DIR)
+bundle = load_bundle(APP_DIR, models=APP_MODELS)      # the models the app uses
 
 
 def made_up_pgn(white_elo, black_elo, moves="1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 *",

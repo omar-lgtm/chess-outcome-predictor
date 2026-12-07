@@ -109,11 +109,43 @@
   "min_ply": 5,
   "max_ply": 120,
   "sklearn_version": "1.6.1",
-  "date": "2026-11-28",
+  "app_models": {
+    "with_ratings": "live_model_large_with_ratings.joblib",
+    "position_only": "live_model_large_position_only.joblib"
+  },
+  "training_data": "About 100,000 rated Lichess games from May and June 2021 (99,887 games, 1,246,076 positions at plies 5 to 120), mostly bullet and blitz. Settings chosen on June with models trained on May, then refit on May and June.",
+  "final_test": "October 2021 Lichess games (19,978 games, 250,384 positions), scored once. See docs/large_model_results.csv.",
+  "date": "2026-12-05",
   "settings": {
-    "max_iter": 300,
-    "early_stopping": false,
-    "learning_rate": 0.03,
-    "max_depth": 3
+    "with_ratings": {
+      "min_samples_leaf": 100,
+      "max_iter": 77,
+      "early_stopping": false,
+      "random_state": 42,
+      "learning_rate": 0.05,
+      "max_leaf_nodes": 63
+    },
+    "position_only": {
+      "min_samples_leaf": 100,
+      "max_iter": 149,
+      "early_stopping": false,
+      "random_state": 42,
+      "learning_rate": 0.05,
+      "max_leaf_nodes": 31
+    }
+  },
+  "baseline_models": {
+    "files": {
+      "with_ratings": "live_model_with_ratings.joblib",
+      "position_only": "live_model_position_only.joblib"
+    },
+    "training_data": "About 19,000 Lichess games from the Kaggle dataset.",
+    "date": "2026-11-28",
+    "settings": {
+      "max_iter": 300,
+      "early_stopping": false,
+      "learning_rate": 0.03,
+      "max_depth": 3
+    }
   }
 }

@@ -12,6 +12,8 @@ COPY app.py analysis_page.py live_game_page.py calculator_tools.py eval_tools.py
      report_tools.py pgn_tools.py inplay_tools.py live_model_tools.py ./
 COPY chess_model.joblib live_model_with_ratings.joblib live_model_position_only.joblib \
      live_model_meta.json ./
+COPY live_model_large_with_ratings.joblib ./
+COPY live_model_large_position_only.joblib ./
 COPY images/accuracy_by_gap.png images/
 COPY .streamlit/ .streamlit/
 

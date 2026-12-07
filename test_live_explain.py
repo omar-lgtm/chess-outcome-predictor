@@ -12,9 +12,9 @@ from streamlit.testing.v1 import AppTest
 from inplay_tools import position_features
 from live_explain import GROUPS, HIDDEN_GROUPS, explain_ply, feature_groups, load_baselines
 from live_game_page import APP_DIR, OPERA_GAME, TEXT_KEY, parse_game_text
-from live_model_tools import load_bundle
+from live_model_tools import APP_MODELS, load_bundle
 
-bundle = load_bundle(APP_DIR)
+bundle = load_bundle(APP_DIR, models=APP_MODELS)      # the models the app uses
 meta = bundle["meta"]
 moves = parse_game_text(OPERA_GAME)["moves"]
 

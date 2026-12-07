@@ -21,8 +21,20 @@ import sklearn
 
 from inplay_tools import parse_moves, position_features
 
+# The first live models (about 19,000 Kaggle Lichess games). They stay in
+# the repository as the baseline, and live_model_experiments.py,
+# fresh_test.py, external_check.py and large_model_experiments.py load them.
 WITH_RATINGS_FILE = "live_model_with_ratings.joblib"
 POSITION_ONLY_FILE = "live_model_position_only.joblib"
+# The larger models (about 100,000 Lichess games from May and June 2021,
+# made by large_model_experiments.py). The app uses these.
+LARGE_WITH_RATINGS_FILE = "live_model_large_with_ratings.joblib"
+LARGE_POSITION_ONLY_FILE = "live_model_large_position_only.joblib"
+MODEL_FILES = {
+    "baseline": (WITH_RATINGS_FILE, POSITION_ONLY_FILE),
+    "large": (LARGE_WITH_RATINGS_FILE, LARGE_POSITION_ONLY_FILE),
+}
+APP_MODELS = "large"       # the set the app loads
 META_FILE = "live_model_meta.json"
 
 PRE_GAME_KEYS = ("white_rating", "black_rating", "base_minutes", "increment_seconds", "rated")
@@ -92,12 +104,21 @@ def ordered_features(table, feature_names, model=None):
     return table[list(feature_names)]
 
 
-def load_bundle(path_prefix="."):
+def load_bundle(path_prefix=".", models="baseline"):
     """
-    Load both saved models and the metadata. Raises an error if the
-    scikit-learn version recorded when the models were saved differs from
-    the installed one, because pickled models may then behave differently.
+    Load both saved models of one set and the metadata. models is
+    "baseline" (the first live models, the default, so the experiment
+    scripts keep scoring them) or "large" (the models the app uses, see
+    APP_MODELS). Both sets use the same features and labels, so they share
+    one metadata file.
+
+    Raises an error if the scikit-learn version recorded when the models
+    were saved differs from the installed one, because pickled models may
+    then behave differently, and a ValueError if a model's labels are not
+    0, 1, 2 or its feature order differs from the metadata.
     """
+    if models not in MODEL_FILES:
+        raise ValueError(f"models must be one of {sorted(MODEL_FILES)}.")
     folder = Path(path_prefix)
     meta = json.loads((folder / META_FILE).read_text(encoding="utf-8"))
     if meta["sklearn_version"] != sklearn.__version__:
@@ -105,11 +126,18 @@ def load_bundle(path_prefix="."):
             f"The live models were saved with scikit-learn {meta['sklearn_version']}, "
             f"but scikit-learn {sklearn.__version__} is installed. Install the same "
             "version or retrain the models.")
-    return {
-        "with_ratings": joblib.load(folder / WITH_RATINGS_FILE),
-        "position_only": joblib.load(folder / POSITION_ONLY_FILE),
+    with_ratings_file, position_only_file = MODEL_FILES[models]
+    bundle = {
+        "with_ratings": joblib.load(folder / with_ratings_file),
+        "position_only": joblib.load(folder / position_only_file),
         "meta": meta,
     }
+    for key in ("with_ratings", "position_only"):
+        model = bundle[key]
+        if [int(c) for c in model.classes_] != [0, 1, 2]:
+            raise ValueError(f"The {key} model's labels are not 0, 1, 2.")
+        ordered_features(pd.DataFrame(columns=meta[f"features_{key}"]), meta[f"features_{key}"], model)
+    return bundle
 
 
 def terminal_result(board):
@@ -148,7 +176,7 @@ def predict_curve(moves_text, white_rating=None, black_rating=None, bundle=None,
     still predicted, but the model has not seen positions like them.
     """
     if bundle is None:
-        bundle = load_bundle()
+        bundle = load_bundle(models=APP_MODELS)
     tokens = clean_move_tokens(moves_text)
     if not tokens:
         raise ValueError("No moves were given.")

@@ -24,7 +24,7 @@ import streamlit as st
 from analysis_page import RESULT_COLOURS
 from inplay_tools import position_features
 from live_explain import explain_ply
-from live_model_tools import load_bundle, predict_curve
+from live_model_tools import APP_MODELS, load_bundle, predict_curve
 
 # The model files sit next to this file, wherever the app is started from.
 APP_DIR = Path(__file__).resolve().parent
@@ -154,7 +154,7 @@ def biggest_swings(curve, san_moves, count=3):
 # The models are loaded the first time a game is analysed, then kept.
 @st.cache_resource(show_spinner="Loading the live-game models...")
 def get_bundle():
-    return load_bundle(APP_DIR)
+    return load_bundle(APP_DIR, models=APP_MODELS)
 
 
 # Keyed only on the SAN moves and the numbers, never on the pasted text.
@@ -382,15 +382,19 @@ def render():
             "- These are estimates from simple position features (material, "
             "pieces under attack, mobility, pawn structure and king safety). "
             "This is not a chess engine.\n"
-            "- The model learned from about 19,000 Lichess games.\n"
+            "- The model learned from about 100,000 rated Lichess games from 2021, "
+            "mostly bullet and blitz.\n"
             "- When it says 70%, about 70% of similar positions in held-out test "
             "games were won by White (this was checked with a calibration test).\n"
             "- The estimate is less reliable after move 60 (ply 120), because "
             "there is much less data there.\n"
-            "- With ratings, the model also uses the rating gap between the players.\n"
-            "- The model does not use the time control. It learned mostly from games "
-            "of 5 minutes or longer, so estimates for bullet and blitz games are less "
-            "reliable.\n"
+            "- With ratings, the model also uses the rating gap between the players. "
+            "It learned Lichess ratings; ratings on other sites, such as Chess.com, "
+            "are on a different scale, so treat ratings-model estimates for those "
+            "games as rougher.\n"
+            "- The model does not use the time control or the clock. Many bullet and "
+            "blitz games are decided on the clock rather than on the board, so "
+            "estimates for bullet and blitz games are less reliable.\n"
             "- Nothing you paste is stored or shown to anyone else, and player "
             "names in a pasted PGN are ignored."
         )
