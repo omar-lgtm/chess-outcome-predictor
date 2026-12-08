@@ -30,9 +30,15 @@ POSITION_ONLY_FILE = "live_model_position_only.joblib"
 # made by large_model_experiments.py). The app uses these.
 LARGE_WITH_RATINGS_FILE = "live_model_large_with_ratings.joblib"
 LARGE_POSITION_ONLY_FILE = "live_model_large_position_only.joblib"
+# The clock models (the same games, plus the clock features of clock_tools,
+# made by clock_experiments.py). The app uses them only for games that have
+# a clock time on every half-move and a readable TimeControl header.
+CLOCK_WITH_RATINGS_FILE = "live_model_clock_with_ratings.joblib"
+CLOCK_POSITION_ONLY_FILE = "live_model_clock_position_only.joblib"
 MODEL_FILES = {
     "baseline": (WITH_RATINGS_FILE, POSITION_ONLY_FILE),
     "large": (LARGE_WITH_RATINGS_FILE, LARGE_POSITION_ONLY_FILE),
+    "clock": (CLOCK_WITH_RATINGS_FILE, CLOCK_POSITION_ONLY_FILE),
 }
 APP_MODELS = "large"       # the set the app loads
 META_FILE = "live_model_meta.json"
@@ -108,9 +114,11 @@ def load_bundle(path_prefix=".", models="baseline"):
     """
     Load both saved models of one set and the metadata. models is
     "baseline" (the first live models, the default, so the experiment
-    scripts keep scoring them) or "large" (the models the app uses, see
-    APP_MODELS). Both sets use the same features and labels, so they share
-    one metadata file.
+    scripts keep scoring them), "large" (the models the app uses, see
+    APP_MODELS) or "clock" (the app's models for games with clock times).
+    All sets use the same labels and share one metadata file. The clock
+    models use the stored features followed by clock_tools.CLOCK_FEATURES;
+    their bundle's meta copy lists those longer feature lists.
 
     Raises an error if the scikit-learn version recorded when the models
     were saved differs from the installed one, because pickled models may
@@ -121,6 +129,11 @@ def load_bundle(path_prefix=".", models="baseline"):
         raise ValueError(f"models must be one of {sorted(MODEL_FILES)}.")
     folder = Path(path_prefix)
     meta = json.loads((folder / META_FILE).read_text(encoding="utf-8"))
+    if models == "clock":
+        from clock_tools import CLOCK_FEATURES   # imported here: clock_tools imports this module
+        meta = {**meta,
+                "features_with_ratings": list(meta["features_with_ratings"]) + CLOCK_FEATURES,
+                "features_position_only": list(meta["features_position_only"]) + CLOCK_FEATURES}
     if meta["sklearn_version"] != sklearn.__version__:
         raise RuntimeError(
             f"The live models were saved with scikit-learn {meta['sklearn_version']}, "
@@ -153,7 +166,8 @@ def terminal_result(board):
     return None
 
 
-def predict_curve(moves_text, white_rating=None, black_rating=None, bundle=None, max_ply=None):
+def predict_curve(moves_text, white_rating=None, black_rating=None, bundle=None, max_ply=None,
+                  clock_info=None):
     """
     Win probabilities after every ply of one game, from 0 (the start
     position) to the last ply (or max_ply). Returns a DataFrame with ply,
@@ -163,6 +177,13 @@ def predict_curve(moves_text, white_rating=None, black_rating=None, bundle=None,
     Uses the with-ratings model when both ratings are given, otherwise the
     position-only model. Raises ValueError for empty or illegal moves.
     Neither model uses the time control or the rated flag.
+
+    Clock models (a bundle from load_bundle(models="clock")): clock_info is
+    a dict with "clocks" (the seconds left after each half-move, from
+    clock_tools.parse_clocks of the move text) and "base_seconds" and
+    "increment_seconds" (from the TimeControl header). The clock features at
+    each ply are clock_tools.clock_features, exactly as in training (missing
+    values stay NaN). The clock-free models take no time-control input.
 
     Finished positions: where the board is checkmate, stalemate or
     insufficient material, the model's numbers are replaced by the real
@@ -204,6 +225,11 @@ def predict_curve(moves_text, white_rating=None, black_rating=None, bundle=None,
         rows.append({"ply": ply, **position_features(board, **pre_game)})
         results.append(terminal_result(board))
 
+    if clock_info is not None:
+        from clock_tools import clock_features
+        for row in rows:
+            row.update(clock_features(clock_info["clocks"], row["ply"], clock_info["base_seconds"],
+                                      clock_info["increment_seconds"]))
     table = pd.DataFrame(rows).astype(float)
     X = ordered_features(table, feature_names, model)
     proba = model.predict_proba(X)

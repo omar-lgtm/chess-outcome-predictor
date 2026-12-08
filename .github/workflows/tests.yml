@@ -53,6 +53,8 @@ jobs:
         run: python test_live_explain.py
       - name: Test the Results tab
         run: python test_results_page.py
+      - name: Test the clock models in the Live game tab
+        run: python test_live_clock.py
 
       # fsspec is not in requirements.txt: the app does not need it, only the
       # big-data test does. Without it that test skips itself.

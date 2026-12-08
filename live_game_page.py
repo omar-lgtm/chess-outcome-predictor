@@ -5,25 +5,34 @@ The user pastes one game (a bare move list or a full PGN). The app shows
 the estimated chance of a white win, a draw and a black win after every
 ply, from live_model_tools.predict_curve, with the board at any chosen ply.
 
-Privacy: only the moves and two headers (WhiteElo and BlackElo) are read.
-Player names, sites, dates, the time control and every other header are
+Privacy: only the moves, the clock comments and three headers (WhiteElo,
+BlackElo and TimeControl) are read. The time control is used only to decide
+whether the clock model can be used and to work out its clock features; it
+is never shown. Player names, sites, dates and every other header are
 ignored and never shown or cached.
+
+Clock times: if every half-move has a [%clk] comment and the TimeControl
+header gives a readable base time, the clock models are used (decided once
+per game). Otherwise the clock-free models are used, with a one-line reason.
 """
 
 import hashlib
 import io
+import re
 from pathlib import Path
 
 import altair as alt
 import chess
 import chess.pgn
 import chess.svg
+import numpy as np
 import pandas as pd
 import streamlit as st
 
 from analysis_page import RESULT_COLOURS
+from clock_tools import clock_features, has_clocks, parse_clocks
 from inplay_tools import position_features
-from live_explain import explain_ply
+from live_explain import explain_ply, load_clock_baselines
 from live_model_tools import APP_MODELS, load_bundle, predict_curve
 
 # The model files sit next to this file, wherever the app is started from.
@@ -41,6 +50,36 @@ OPERA_GAME = (
     "8.Nc3 c6 9.Bg5 b5 10.Nxb5 cxb5 11.Bxb5+ Nbd7 12.O-O-O Rd8 13.Rxd7 Rxd7 "
     "14.Rd1 Qe6 15.Bxd7+ Nxd7 16.Qb8+ Nxb8 17.Rd8#"
 )
+
+# A made-up game with made-up clock times (3 minutes, no increment): the
+# moves are a common Ruy Lopez line; White moves quickly while Black spends
+# about 9 seconds a move and is down to 3 seconds by move 20.
+CLOCK_EXAMPLE_MOVES = (
+    "e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 d6 c3 O-O h3 Nb8 d4 Nbd7 Nbd2 Bb7 "
+    "Bc2 Re8 Nf1 Bf8 Ng3 g6 a4 c5 d5 c4 Bg5 h6 Be3 Nc5 Qd2 h5 Bg5 Be7 Ra3 Nfd7"
+).split()
+
+
+def clock_text(seconds):
+    """Seconds as the PGN clock format h:mm:ss."""
+    seconds = int(round(seconds))
+    return f"{seconds // 3600}:{seconds % 3600 // 60:02d}:{seconds % 60:02d}"
+
+
+def made_up_clock_game():
+    """The clock example as PGN text: a TimeControl header and a clock after every move."""
+    parts = []
+    for ply, san in enumerate(CLOCK_EXAMPLE_MOVES, start=1):
+        k = (ply + 1) // 2                       # the side's move number
+        left = 180 - 3 * (k - 1) if ply % 2 == 1 else max(3, 180 - 9 * k)
+        number = f"{k}. " if ply % 2 == 1 else f"{k}... "
+        parts.append(f"{number}{san} {{ [%clk {clock_text(left)}] }}")
+    return '[TimeControl "180+0"]\n\n' + " ".join(parts) + " *"
+
+
+CLOCK_EXAMPLE = made_up_clock_game()
+HEADER_LINE_RE = re.compile(r"^\s*\[[^\]\n]*\]\s*$", re.MULTILINE)
+TIME_CONTROL_RE = re.compile(r"(\d+)(?:\+(\d+))?")
 
 # Chart labels, in stacking order from the bottom, with the app's colours.
 OUTCOMES = [
@@ -116,6 +155,37 @@ def parse_game_text(text):
     }
 
 
+def game_clocks(text, n_plies):
+    """
+    Decide once per game whether the clock models can be used. Returns a
+    dict: use (True or False), clocks (seconds left after each half-move,
+    read with clock_tools.parse_clocks exactly as in training),
+    base_seconds, increment_seconds and reason (the sentence shown when the
+    clock-free models are used). The clock models need a clock comment on
+    every half-move and a TimeControl header like "180" or "180+2".
+    """
+    out = {"use": False, "clocks": None, "base_seconds": None, "increment_seconds": None}
+    movetext = HEADER_LINE_RE.sub(" ", text)
+    if not has_clocks(movetext):
+        out["reason"] = "No clock times in this game, so the clock-free model is used."
+        return out
+    clocks = parse_clocks(movetext)
+    # Every half-move needs a clock. A different count (more than one game,
+    # or side lines in the PGN) also falls back.
+    if len(clocks) != n_plies or np.isnan(clocks).any():
+        out["reason"] = "Some half-moves have no clock time, so the clock-free model is used."
+        return out
+    headers = chess.pgn.read_headers(io.StringIO(text))
+    match = TIME_CONTROL_RE.fullmatch((headers.get("TimeControl", "") if headers else "").strip())
+    if not match:
+        out["reason"] = ("The game has clock times but no readable TimeControl header, "
+                         "so the clock-free model is used.")
+        return out
+    out.update(use=True, clocks=clocks, base_seconds=float(match.group(1)),
+               increment_seconds=float(match.group(2) or 0), reason="")
+    return out
+
+
 def move_label(ply, san):
     """'14. Qb3' for a white move, '14... Qe7' for a black move."""
     number = (ply + 1) // 2
@@ -157,15 +227,30 @@ def get_bundle():
     return load_bundle(APP_DIR, models=APP_MODELS)
 
 
+@st.cache_resource(show_spinner="Loading the clock models...")
+def get_clock_bundle():
+    return load_bundle(APP_DIR, models="clock")
+
+
 # Keyed only on the SAN moves and the numbers, never on the pasted text.
 @st.cache_data(show_spinner="Working out the win probabilities...")
-def cached_curve(moves_text, white_rating, black_rating):
-    return predict_curve(moves_text, white_rating, black_rating, bundle=get_bundle())
+def cached_curve(moves_text, white_rating, black_rating, clocks=None, base_seconds=None,
+                 increment_seconds=None):
+    if clocks is None:
+        return predict_curve(moves_text, white_rating, black_rating, bundle=get_bundle())
+    return predict_curve(moves_text, white_rating, black_rating, bundle=get_clock_bundle(),
+                         clock_info={"clocks": list(clocks), "base_seconds": base_seconds,
+                                     "increment_seconds": increment_seconds})
 
 
 def load_example():
     """Button callback: put the example game in the text area."""
     st.session_state[TEXT_KEY] = OPERA_GAME
+
+
+def load_clock_example():
+    """Button callback: put the made-up clock example in the text area."""
+    st.session_state[TEXT_KEY] = CLOCK_EXAMPLE
 
 
 def curve_chart(curve, selected_ply):
@@ -253,6 +338,8 @@ def render():
         "underrate White in the middle of the attack. That is a real limit of "
         "this model: it does not search for tactics the way a chess engine does."
     )
+    st.button("Example with clock times (made-up clock times)", on_click=load_clock_example,
+              key="live_load_clock_example")
     text = st.text_area(
         "Game (a move list or a full PGN)", key=TEXT_KEY, height=150,
         placeholder="1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 ...",
@@ -285,18 +372,33 @@ def render():
         "Black rating", min_value=MIN_RATING, max_value=MAX_RATING, step=10,
         value=game["black_rating"], key=f"live_black_{tag}", disabled=not use_ratings,
     )
+    clock = game_clocks(text, len(game["san"]))
     if use_ratings and white_rating is not None and black_rating is not None:
         ratings = (int(white_rating), int(black_rating))
-        st.info("Using the ratings model: the position plus the two ratings "
-                f"(White {ratings[0]}, Black {ratings[1]}).")
+        if clock["use"]:
+            st.info("Using the clock model: the position, the two ratings "
+                    f"(White {ratings[0]}, Black {ratings[1]}) and the time left on each clock.")
+        else:
+            st.info("Using the ratings model: the position plus the two ratings "
+                    f"(White {ratings[0]}, Black {ratings[1]}).")
     else:
         ratings = (None, None)
         reason = "a rating is missing" if use_ratings else "ratings are switched off"
-        st.info(f"Using the position-only model, because {reason}. It looks at the board only.")
+        if clock["use"]:
+            st.info(f"Using the position-only clock model, because {reason}. It looks at the "
+                    "board and the time left on each clock.")
+        else:
+            st.info(f"Using the position-only model, because {reason}. It looks at the board only.")
+    if not clock["use"]:
+        st.caption(clock["reason"])
 
     # --- The curve ------------------------------------------------------------
     try:
-        curve = cached_curve(" ".join(game["san"]), *ratings)
+        if clock["use"]:
+            curve = cached_curve(" ".join(game["san"]), *ratings, tuple(clock["clocks"]),
+                                 clock["base_seconds"], clock["increment_seconds"])
+        else:
+            curve = cached_curve(" ".join(game["san"]), *ratings)
     except (RuntimeError, OSError) as problem:
         st.error(f"The live-game models could not be loaded. {problem}")
         return
@@ -349,7 +451,13 @@ def render():
         # in turn (see live_explain.py). Not shown after ply 120.
         features = {"ply": selected, **position_features(
             board, white_rating=ratings[0], black_rating=ratings[1])}
-        leaning = explain_ply(get_bundle(), features, use_ratings=ratings[0] is not None)
+        if clock["use"]:
+            features.update(clock_features(clock["clocks"], selected, clock["base_seconds"],
+                                           clock["increment_seconds"]))
+            leaning = explain_ply(get_clock_bundle(), features, use_ratings=ratings[0] is not None,
+                                  baselines=load_clock_baselines())
+        else:
+            leaning = explain_ply(get_bundle(), features, use_ratings=ratings[0] is not None)
         if leaning:
             st.markdown("**What the model is leaning on**")
             st.markdown("\n".join(
@@ -395,6 +503,11 @@ def render():
             "- The model does not use the time control or the clock. Many bullet and "
             "blitz games are decided on the clock rather than on the board, so "
             "estimates for bullet and blitz games are less reliable.\n"
+            "- The exception is a game with clock times. If every move has a clock "
+            "time and the TimeControl header is readable, the page uses a clock model "
+            "trained on the same Lichess games with their clocks. Clock times help "
+            "mostly in games decided on time. Without clock times, the page uses the "
+            "model without them.\n"
             "- Nothing you paste is stored or shown to anyone else, and player "
             "names in a pasted PGN are ignored."
         )

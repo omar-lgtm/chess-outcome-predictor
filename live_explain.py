@@ -20,6 +20,9 @@ import pandas as pd
 from live_model_tools import ordered_features
 
 BASELINES_FILE = Path(__file__).resolve().parent / "live_model_baselines.json"
+# Medians of the clock features (May and June 2021 training positions), for
+# the clock models only.
+CLOCK_BASELINES_FILE = Path(__file__).resolve().parent / "live_model_baselines_clock.json"
 
 # Each group: a plain label and a pattern for the feature names it holds.
 GROUPS = [
@@ -35,6 +38,14 @@ GROUPS = [
     ("Move number and side to move", r"^(ply|white_to_move)$"),
 ]
 
+# The clock features (all together). Only the clock models have them, so the
+# clock-free models' explanations never include this group.
+CLOCK_GROUPS = [
+    ("Clock (time left)", r"^(white_clock|black_clock|clock_log_ratio|clock_sum|white_clock_frac|"
+                          r"black_clock_frac|white_spent_last|white_spent_before_last|"
+                          r"black_spent_last|black_spent_before_last)$"),
+]
+
 
 # Groups that are computed but never reported. Setting the move number and
 # side to move to "typical" values is a crude comparison (side to move is
@@ -47,10 +58,15 @@ def load_baselines(path=BASELINES_FILE):
     return json.loads(Path(path).read_text(encoding="utf-8"))["medians"]
 
 
+def load_clock_baselines():
+    """The medians for the clock models: every live feature plus the clock features."""
+    return {**load_baselines(), **load_baselines(CLOCK_BASELINES_FILE)}
+
+
 def feature_groups(feature_names):
     """{label: [feature names]} for the groups present in feature_names."""
     groups = {}
-    for label, pattern in GROUPS:
+    for label, pattern in GROUPS + CLOCK_GROUPS:
         members = [name for name in feature_names if re.search(pattern, name)]
         if members:
             groups[label] = members

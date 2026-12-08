@@ -1,0 +1,29 @@
+{
+  "note": "Median of each clock feature over the training positions (Lichess, May and June 2021, plies 5 to 120), used as typical values for the clock group of the explanation. Missing clocks are skipped. No ids or names.",
+  "source_rows": 1246076,
+  "source_games": 99887,
+  "feature_order": [
+    "white_clock",
+    "black_clock",
+    "clock_log_ratio",
+    "clock_sum",
+    "white_clock_frac",
+    "black_clock_frac",
+    "white_spent_last",
+    "white_spent_before_last",
+    "black_spent_last",
+    "black_spent_before_last"
+  ],
+  "medians": {
+    "white_clock": 105.0,
+    "black_clock": 106.0,
+    "clock_log_ratio": 0.0,
+    "clock_sum": 211.0,
+    "white_clock_frac": 0.7133333333333334,
+    "black_clock_frac": 0.7166666666666667,
+    "white_spent_last": 2.0,
+    "white_spent_before_last": 2.0,
+    "black_spent_last": 2.0,
+    "black_spent_before_last": 2.0
+  }
+}

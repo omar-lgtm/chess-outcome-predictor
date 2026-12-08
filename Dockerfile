@@ -14,6 +14,8 @@ COPY chess_model.joblib live_model_with_ratings.joblib live_model_position_only.
      live_model_meta.json live_model_baselines.json ./
 COPY live_model_large_with_ratings.joblib ./
 COPY live_model_large_position_only.joblib ./
+# The clock models, used for games with clock times, and what they need.
+COPY live_model_clock_with_ratings.joblib live_model_clock_position_only.joblib      live_model_baselines_clock.json clock_tools.py big_data_tools.py ./
 COPY images/accuracy_by_gap.png images/
 # The Results tab and the results files it reads.
 COPY results_page.py ./
