@@ -2,7 +2,7 @@
 
 [![tests](https://github.com/omar-lgtm/chess-outcome-predictor/actions/workflows/tests.yml/badge.svg)](https://github.com/omar-lgtm/chess-outcome-predictor/actions/workflows/tests.yml)
 
-I built this project to see how far simple models can go in predicting chess results. It is a Streamlit app with three parts: a pre-game prediction from the two players' ratings, an analysis of a player's own games uploaded as a PGN file, and a "Live game" view that estimates the chances of a white win, a draw and a black win after every move of a pasted game. The live-game models were trained on about 100,000 rated Lichess games and then tested once on a later month they had never seen. Along the way I compared the models I shipped with alternatives and baselines, and I note below what did not work.
+I built this project to see how far simple models can go in predicting chess results. It is a Streamlit app with three parts: a pre-game prediction from the two players' ratings, an analysis of a player's own games uploaded as a PGN file, and a "Live game" view that estimates the chances of a white win, a draw and a black win after every move of a pasted game. The live-game models were trained on about 100,000 rated Lichess games and then tested once on a later month they had never seen. When a pasted game has a clock time on every move, the Live game tab uses a clock model instead, which is much more accurate on Lichess games that end on time. Along the way I compared the models I shipped with alternatives and baselines, and I note below what did not work.
 
 **Live demo:** https://chess-outcome-predictor.streamlit.app/
 
@@ -13,7 +13,7 @@ I built this project to see how far simple models can go in predicting chess res
 - **Predict a game.** Enter two ratings and see the probabilities of a white win, a draw and a black win from a logistic regression trained on about 19,000 Lichess games.
 - **Your personal odds** (bottom of the first tab, after you upload games in the second tab). Three answers side by side: the general model, a personal curve fitted on your own games with a likely range, and your actual record in past games with a similar rating gap.
 - **Analyse your games.** Upload a PGN export from Lichess or Chess.com. The app predicts each game's expected score from the rating gap and shows where you score clearly above or below that, by opening, time control and year. A "Data quality" expander lists checks on the uploaded file (missing ratings, duplicates, gaps in the dates and similar), each marked ok, note or warning.
-- **Live game.** Paste a move list or a PGN (or load the Opera Game as an example). The app shows a stacked chart of the three probabilities for every ply, the board at any ply, the three biggest swings in the estimate, and the three groups of features (material, mobility, king safety and so on) the model leaned on most at the chosen ply. The models behind it were trained on about 100,000 rated Lichess games from May and June 2021, mostly bullet and blitz.
+- **Live game.** Paste a move list or a PGN (or load the Opera Game as an example). The app shows a stacked chart of the three probabilities for every ply, the board at any ply, the three biggest swings in the estimate, and the three groups of features (material, mobility, king safety and so on) the model leaned on most at the chosen ply. The models behind it were trained on about 100,000 rated Lichess games from May and June 2021, mostly bullet and blitz. If every move of the pasted game has a clock time (`[%clk]` comments) and the TimeControl header is readable, the tab uses the clock model, which also sees the time left on each clock; otherwise it falls back to the clock-free model and says why in one sentence. An "Example with clock times" button loads a made-up game with made-up clock times.
 
 ## Results at a glance
 
@@ -157,6 +157,37 @@ No network beat the hand-made features with gradient boosting. Network C minus b
 
 ![Reliability of the large model with ratings](docs/reliability.png)
 
+## Clock features
+
+The same training games were sampled again with their clock comments, and ten clock features were added to the live features: the seconds left on each clock, the log ratio of the two clocks, their sum, each clock as a fraction of the base time, and the seconds each side spent on its last two moves. Every feature uses only the clocks up to that ply. Settings were chosen on June 2021 (trained on May) and the models were scored once on October 2021. Clock comments are on 99.84% of the training games and 99.85% of the October games.
+
+| Model (October 2021) | Log loss | Brier | Accuracy | Calibration error |
+| --- | --- | --- | --- | --- |
+| Large, with ratings (no clock) | 0.7924 | 0.4895 | 0.6023 | 0.0045 |
+| Large, position only (no clock) | 0.8073 | 0.5013 | 0.5835 | 0.0044 |
+| With ratings plus clock (in the app for games with clocks) | 0.7385 | 0.4512 | 0.6410 | 0.0034 |
+| Position only plus clock (in the app for games with clocks) | 0.7509 | 0.4609 | 0.6271 | 0.0034 |
+| With ratings plus clock plus time group | 0.7387 | 0.4513 | 0.6415 | 0.0036 |
+
+With ratings plus clock minus the large model with ratings is -0.0489 in log loss (95% range -0.0517 to -0.0463), and position only plus clock minus the large position-only model is -0.0517 (-0.0545 to -0.0490). Adding the time group on top of the clock changes nothing (+0.0001, range -0.0003 to +0.0004).
+
+**Where the gain comes from** (log loss, large with ratings against with ratings plus clock):
+
+- **Games that end on time:** 0.8236 against 0.6724, and the calibration error falls from 0.0694 to 0.0122.
+- **Games that do not end on time:** 0.7744 against 0.7767, so the clock does not help there.
+- **By time group:** bullet 0.7875 against 0.7007, blitz 0.7973 against 0.7577, rapid 0.7920 against 0.7728, and classical 0.7103 against 0.6833 (only 134 games).
+
+**Which clock features matter.** On June 2021, shuffling all clock features together raises the log loss of the model with ratings by 0.1277; alone, the log ratio of the two clocks matters most (0.0567), then each clock (0.0113), and every other clock feature adds 0.0018 or less.
+
+**Caveats.**
+
+- The gain comes from seeing who is short of time, not from judging positions better.
+- It was tested on one Lichess month (October 2021).
+- One player's Chess.com file has no clock comments at all (0 of 4,072 games), so the clock model is untested on Chess.com games.
+- Negative time-spent values (Lichess lets a player add time to the opponent's clock) were not cleaned.
+
+![Log loss by ply with and without clock features](docs/clock_curve.png)
+
 ## What I tested and what I found
 
 **Pre-game.** The rating gap carries almost all the information. Adding both ratings, the time control, the rated flag and the opening each moved test log loss by less than 0.003 (logistic regression: 0.7722, 0.7704, 0.7705, 0.7693; gradient boosting: 0.7745, 0.7721, 0.7731, 0.7721). Permutation importance agrees: the rating gap scores 0.094, the individual ratings about 0.007 to 0.009, and the opening about 0.003. A paired bootstrap of the soft voting ensemble minus the saved model gives -0.0017 (95% range -0.0055 to 0.0018), so the more complex models are not reliably better. The opening is only known after the first moves, so I count it as early-game information rather than pre-game information.
@@ -183,7 +214,7 @@ No network beat the hand-made features with gradient boosting. Network C minus b
 - **One fresh month.** The Kaggle test games were reused across several experiments. The September and October 2021 tests are fresh, but each is a single month of one site.
 - **Rating gaps outside a player's own range** are not predicted by the personal curve.
 - **Old ratings.** The live models learned 2021 Lichess ratings, and the pre-game model learned the Kaggle dataset's ratings; ratings today may differ.
-- **Bullet and blitz.** The live models do not use the time control or the clock. Many bullet and blitz games are decided on the clock rather than on the board, so their estimates there are less reliable.
+- **Bullet and blitz.** The clock-free live models do not use the time control or the clock. Many bullet and blitz games are decided on the clock rather than on the board, so their estimates there are less reliable. The clock models fix much of this, but only for games with a clock time on every move and a readable TimeControl header, and they were tested only on Lichess.
 - **Later in the game.** The in-game estimates are not shown before ply 5 and are least reliable after ply 120, where there is much less data.
 - **Other endings.** Checkmate, stalemate and insufficient material are shown as the real result, not as model estimates. Other draws and resignations are not detected.
 
@@ -201,18 +232,18 @@ No network beat the hand-made features with gradient boosting. Network C minus b
 
 - **Purpose.** Estimate the chances of a white win, a draw and a black win before a game (from ratings) and during a game (from the position), for learning and curiosity.
 - **Training data.** Pre-game: 19,113 unique Lichess games from the Kaggle dataset [Chess Game Dataset (Lichess)](https://www.kaggle.com/datasets/datasnaek/chess). Live (in the app): 99,887 rated Lichess games from May and June 2021, 1,246,076 positions, one every 5 plies from ply 5 to 120, mostly bullet and blitz, from the Hugging Face copy of the Lichess database. The first live models (the baseline) used 219,312 positions from 18,795 Kaggle games.
-- **Features.** Pre-game: the rating gap (white minus black). Live: material and piece counts, castling rights and king position, development, centre control, mobility, pawn structure (doubled, isolated and passed pawns), check, and pieces attacked but not defended, plus the ply number (47 features), and optionally the rating gap and both ratings (50 features). No time control, clock or "rated" flag.
-- **Models.** Pre-game: logistic regression (`chess_model.joblib`). Live, in the app: gradient boosting with learning rate 0.05, chosen on June 2021 with models trained on May 2021 and refit on both months (`live_model_large_with_ratings.joblib`, `live_model_large_position_only.joblib`, settings in `live_model_meta.json`). Baseline: the first live models (`live_model_with_ratings.joblib`, `live_model_position_only.joblib`).
-- **Metrics.** Pre-game test accuracy 0.6195 and log loss 0.7722 (per game). Live, on October 2021 (per position): log loss 0.7924 with ratings and 0.8073 position only, calibration error 0.0045 and 0.0044.
+- **Features.** Pre-game: the rating gap (white minus black). Live: material and piece counts, castling rights and king position, development, centre control, mobility, pawn structure (doubled, isolated and passed pawns), check, and pieces attacked but not defended, plus the ply number (47 features), and optionally the rating gap and both ratings (50 features). The clock models add the ten clock features described in "Clock features". No "rated" flag, and the clock-free models use no time control or clock.
+- **Models.** Pre-game: logistic regression (`chess_model.joblib`). Live, in the app: gradient boosting with learning rate 0.05, chosen on June 2021 with models trained on May 2021 and refit on both months (`live_model_large_with_ratings.joblib`, `live_model_large_position_only.joblib`, settings in `live_model_meta.json`). For games with clock times: the same set-up with the clock features (`live_model_clock_with_ratings.joblib`, `live_model_clock_position_only.joblib`, typical clock values in `live_model_baselines_clock.json`). Baseline: the first live models (`live_model_with_ratings.joblib`, `live_model_position_only.joblib`).
+- **Metrics.** Pre-game test accuracy 0.6195 and log loss 0.7722 (per game). Live, on October 2021 (per position): log loss 0.7924 with ratings and 0.8073 position only, calibration error 0.0045 and 0.0044; with the clock features, 0.7385 and 0.7509.
 - **Intended use.** Exploring how ratings and simple position features relate to results, and looking back at a finished game.
-- **Limitations.** No tactical search, no draw prediction, ratings from one site and one period, no use of the clock, poor calibration on games that end on time and on another site's ratings, and less data for long games. The first pre-game model was trained in a notebook that is not in this repository; the saved model scores about 0.62 accuracy on the re-split, deduplicated test set.
+- **Limitations.** No tactical search, no draw prediction, ratings from one site and one period, the clock only when every move has a clock time, the clock models untested outside Lichess, poor calibration of the clock-free models on games that end on time, poor calibration on another site's ratings, and less data for long games. The first pre-game model was trained in a notebook that is not in this repository; the saved model scores about 0.62 accuracy on the re-split, deduplicated test set.
 - **Must not be used for.** Betting, judging a player's strength or honesty (for example as evidence of cheating), advice during a live game, or replacing a chess engine.
 
 ## Privacy
 
 - Uploaded PGN files and pasted games are processed in the server's memory and are not saved to disk or to a database.
 - The personal analysis keeps the cleaned games, without any names, in the browser session's state only, and you can clear them from the page.
-- The Live game tab reads only the moves and the WhiteElo and BlackElo headers. It does not read TimeControl or Event, and player names, sites and dates are ignored and never shown.
+- The Live game tab reads only the moves, the clock comments and the WhiteElo, BlackElo and TimeControl headers. TimeControl is used only to decide whether the clock model can be used and to work out its clock features, and it is never shown. Event, player names, sites and dates are ignored and never shown.
 - The page reads games with a quiet parser so that header text is not written to the server log. I have not audited the hosting platform's own logs.
 
 ## SQL layer
@@ -221,7 +252,7 @@ The game report in the "Analyse your games" tab can also be made with SQL. `game
 
 ## Tests and CI
 
-Every push and pull request to `main` runs the test scripts on GitHub Actions (`.github/workflows/tests.yml`): Python 3.13 on Ubuntu, `pip install -r requirements.txt`, then one step per test script. The scripts use made-up games, the public-domain Opera Game and the saved models. `test_pgn_tools.py` and `test_report_tools.py` also have a second part that reads a private PGN file; on GitHub it is missing, so they run the made-up tests, print a line saying the second part was skipped, and finish normally. Set the `PRIVATE_PGN` environment variable to point them at your own PGN file. `test_big_data_tools.py` needs fsspec, which comes with huggingface_hub and is not in `requirements.txt`, so it runs locally only.
+Every push and pull request to `main` runs the test scripts on GitHub Actions (`.github/workflows/tests.yml`): Python 3.13 on Ubuntu, `pip install -r requirements.txt`, then one step per test script. The scripts use made-up games, the public-domain Opera Game and the saved models. `test_pgn_tools.py` and `test_report_tools.py` also have a second part that reads a private PGN file; on GitHub it is missing, so they run the made-up tests, print a line saying the second part was skipped, and finish normally. Set the `PRIVATE_PGN` environment variable to point them at your own PGN file. `test_big_data_tools.py` needs fsspec, which is not in `requirements.txt`: CI installs it in a separate step, and without it the test prints a skip message. A second CI job builds the Docker image and checks that the app answers its health check.
 
 ## Run it locally and reproduce the experiments
 
@@ -271,16 +302,21 @@ python large_model_experiments.py select      # settings grid: train May, valida
 python large_model_experiments.py refit       # refit on May and June, save the large models
 python large_model_experiments.py final       # the one final test on October 2021
 python external_check.py                      # needs a private PGN file (PRIVATE_PGN)
+python clock_experiments.py build 2021-05     # the same games again, with clock features (also 2021-06 and 2021-10)
+python clock_experiments.py check             # the live features must equal the earlier cache
+python clock_experiments.py select            # settings: train May, validate June
+python clock_experiments.py refit             # refit on May and June, save the clock models
+python clock_experiments.py final             # the one final test on October 2021
 ```
 
-The settings grid takes about 45 minutes on a laptop. `fresh_test.py` writes `docs/fresh_test_results.csv` and `docs/fresh_test_curve.png`; `large_model_experiments.py` writes `docs/large_model_results.csv` and `docs/large_model_curve.png`; `external_check.py` writes `docs/external_check_results.csv`.
+The settings grid takes about 45 minutes on a laptop. `fresh_test.py` writes `docs/fresh_test_results.csv` and `docs/fresh_test_curve.png`; `large_model_experiments.py` writes `docs/large_model_results.csv` and `docs/large_model_curve.png`; `external_check.py` writes `docs/external_check_results.csv`; `clock_experiments.py` writes `docs/clock_results.csv` and `docs/clock_curve.png`.
 
 ### File map
 
 - **App:** `app.py` (page and first tab), `analysis_page.py` (Analyse your games), `live_game_page.py` (Live game).
-- **Tools:** `pgn_tools.py`, `report_tools.py`, `ml_tools.py`, `eval_tools.py`, `calculator_tools.py`, `inplay_tools.py`, `live_model_tools.py`, `live_explain.py` (what the model leaned on), `data_quality.py`, `games_db.py`, `big_data_tools.py`.
-- **Experiments:** `general_experiments.py`, `inplay_experiments.py`, `live_model_experiments.py`, `fresh_test.py`, `large_model_experiments.py`, `external_check.py`, `sql_report.py`, with results and charts in `docs/`.
-- **Models:** `chess_model.joblib`, `live_model_large_with_ratings.joblib` and `live_model_large_position_only.joblib` (used by the app), `live_model_with_ratings.joblib` and `live_model_position_only.joblib` (baseline), `live_model_meta.json`, `live_model_baselines.json` (typical values for the explanations).
+- **Tools:** `pgn_tools.py`, `report_tools.py`, `ml_tools.py`, `eval_tools.py`, `calculator_tools.py`, `inplay_tools.py`, `live_model_tools.py`, `live_explain.py` (what the model leaned on), `data_quality.py`, `games_db.py`, `big_data_tools.py`, `clock_tools.py` (clock features).
+- **Experiments:** `general_experiments.py`, `inplay_experiments.py`, `live_model_experiments.py`, `fresh_test.py`, `large_model_experiments.py`, `external_check.py`, `clock_experiments.py`, `sql_report.py`, with results and charts in `docs/`.
+- **Models:** `chess_model.joblib`, `live_model_large_with_ratings.joblib` and `live_model_large_position_only.joblib` (used by the app), `live_model_clock_with_ratings.joblib` and `live_model_clock_position_only.joblib` (used by the app for games with clock times), `live_model_with_ratings.joblib` and `live_model_position_only.joblib` (baseline), `live_model_meta.json`, `live_model_baselines.json` and `live_model_baselines_clock.json` (typical values for the explanations).
 - **Tests:** one `test_*.py` script per module, run by `.github/workflows/tests.yml`.
 
 ## How this was built

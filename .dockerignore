@@ -10,6 +10,8 @@ docs/*
 !docs/large_model_curve.png
 !docs/nn_curve.png
 !docs/reliability.png
+!docs/clock_results.csv
+!docs/clock_curve.png
 __pycache__
 *.pgn
 *.tree

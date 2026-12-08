@@ -22,6 +22,7 @@ SECTIONS = {
     "september": "Fresh test: the first live models on September 2021",
     "october": "Larger models on a final month, October 2021",
     "network": "Neural network comparison, October 2021",
+    "clock": "Clock times",
     "chesscom": "One player's Chess.com games",
 }
 
@@ -48,6 +49,14 @@ NETWORK_NAMES = {
     "ensemble: best network + boosting with ratings": "Average of network C and large boosting with ratings",
 }
 
+CLOCK_NAMES = {
+    "large, with ratings (no clock)": "Large, with ratings (no clock)",
+    "large, position only (no clock)": "Large, position only (no clock)",
+    "(a) ratings + clock": "With ratings plus clock (in the app for games with clocks)",
+    "(b) position only + clock": "Position only plus clock (in the app for games with clocks)",
+    "(c) ratings + clock + time group": "With ratings plus clock plus time group",
+}
+
 # The caveats list from the README ("Caveats for these tests").
 CAVEATS = [
     "**One test month per platform.** October 2021 for Lichess and one player's games for "
@@ -60,7 +69,10 @@ CAVEATS = [
     "behind their play, the scale difference between the two sites, or simply one unusual player.",
     "**Games are not fully independent.** The bootstrap treats games as independent, but players "
     "repeat, especially in one player's own games, so the real uncertainty is wider than the ranges shown.",
-    "**Games that end on the clock** cannot be predicted from the board.",
+    "**Games that end on the clock** cannot be predicted from the board. The clock models help "
+    "there, but only for games that have a clock time on every move.",
+    "**The clock models were tested on one Lichess month only.** One player's Chess.com file has "
+    "no clock comments, so they are untested on Chess.com games.",
     "**Classical games are too few to read.**",
     "**The calibration error is the 5-bin version on P(White wins)** only; it says nothing direct about draws.",
 ]
@@ -140,6 +152,15 @@ def render():
     if df is not None:
         show_table(overall_table(df, "final test 2021-10", NETWORK_NAMES))
         show_image("nn_curve.png", "Validation log loss per epoch of the three networks")
+
+    st.subheader(SECTIONS["clock"])
+    st.write("The same games with the time left on each clock added, scored once on October 2021. "
+             "The clock models are much better, almost entirely on games that end on time: the gain "
+             "comes from seeing who is short of time, not from judging positions better.")
+    df = read_results("clock_results.csv")
+    if df is not None:
+        show_table(overall_table(df, "final test 2021-10", CLOCK_NAMES))
+        show_image("clock_curve.png", "Log loss by ply on October 2021, with and without clock features")
 
     st.subheader(SECTIONS["chesscom"])
     st.write("This is one player's games, all as White. It is not a general result for Chess.com.")

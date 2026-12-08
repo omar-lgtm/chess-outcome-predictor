@@ -22,6 +22,7 @@ COPY results_page.py ./
 COPY docs/fresh_test_results.csv docs/large_model_results.csv docs/nn_results.csv \
      docs/external_check_results.csv docs/
 COPY docs/fresh_test_curve.png docs/large_model_curve.png docs/nn_curve.png docs/reliability.png docs/
+COPY docs/clock_results.csv docs/clock_curve.png docs/
 COPY .streamlit/ .streamlit/
 
 EXPOSE 8501
