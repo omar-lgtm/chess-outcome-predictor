@@ -136,7 +136,7 @@ def sample_games(month, n_games, seed, per_group=250, shards=None, fs=None, max_
 
     Returns one row per game: game_idx (0..n-1), month, white_rating,
     black_rating, result, time_group, ends_on_time, base_minutes,
-    increment_seconds and movetext.
+    increment_seconds, movetext and base_seconds (the base time in seconds).
     """
     fs = fs or hf_filesystem()
     shards = list(shards) if shards is not None else month_shards(month, fs)
@@ -205,8 +205,9 @@ def _game_table(games, month):
         "movetext": games["movetext"].to_numpy(),
     })
     out["time_group"] = [time_group(b, i) for b, i in zip(out["base_minutes"], out["increment_seconds"])]
+    out["base_seconds"] = out["base_minutes"] * 60
     return out[["game_idx", "month", "white_rating", "black_rating", "result", "time_group",
-                "ends_on_time", "base_minutes", "increment_seconds", "movetext"]]
+                "ends_on_time", "base_minutes", "increment_seconds", "movetext", "base_seconds"]]
 
 
 # --- Features ---------------------------------------------------------------------------
