@@ -2,3 +2,8 @@
 __pycache__/
 .DS_Store
 data/
+
+# Model variants used only by the experiments, never by the app. The refit steps of
+# experiments/large_model_experiments.py and experiments/clock_experiments.py recreate them.
+models/live_model_large_with_time_control.joblib
+models/live_model_clock_with_time.joblib

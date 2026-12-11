@@ -2,261 +2,25 @@
 
 [![tests](https://github.com/omar-lgtm/chess-outcome-predictor/actions/workflows/tests.yml/badge.svg)](https://github.com/omar-lgtm/chess-outcome-predictor/actions/workflows/tests.yml)
 
-I built this project to see how far simple models can go in predicting chess results. It is a Streamlit app with three parts: a pre-game prediction from the two players' ratings, an analysis of a player's own games uploaded as a PGN file, and a "Live game" view that estimates the chances of a white win, a draw and a black win after every move of a pasted game. The live-game models were trained on about 100,000 rated Lichess games and then tested once on a later month they had never seen. When a pasted game has a clock time on every move, the Live game tab uses a clock model instead, which is much more accurate on Lichess games that end on time. Along the way I compared the models I shipped with alternatives and baselines, and I note below what did not work.
+A web app that estimates who will win a chess game (White, Black or a draw), either before the game from the two players' ratings or move by move for a game you paste. I built it to see how far simple models, trained on about 100,000 real Lichess games, can go at predicting chess results, and to test them honestly on games they never saw.
 
-**Live demo:** https://chess-outcome-predictor.streamlit.app/
+**Try it:** https://chess-outcome-predictor.streamlit.app/
 
-**Repository:** https://github.com/omar-lgtm/chess-outcome-predictor
+## Headline numbers
 
-## What the app does
+All measured on 19,978 Lichess games from October 2021 that the models never saw during training.
 
-- **Predict a game.** Enter two ratings and see the probabilities of a white win, a draw and a black win from a logistic regression trained on about 19,000 Lichess games.
-- **Your personal odds** (bottom of the first tab, after you upload games in the second tab). Three answers side by side: the general model, a personal curve fitted on your own games with a likely range, and your actual record in past games with a similar rating gap.
-- **Analyse your games.** Upload a PGN export from Lichess or Chess.com. The app predicts each game's expected score from the rating gap and shows where you score clearly above or below that, by opening, time control and year. A "Data quality" expander lists checks on the uploaded file (missing ratings, duplicates, gaps in the dates and similar), each marked ok, note or warning.
-- **Live game.** Paste a move list or a PGN (or load the Opera Game as an example). The app shows a stacked chart of the three probabilities for every ply, the board at any ply, the three biggest swings in the estimate, and the three groups of features (material, mobility, king safety and so on) the model leaned on most at the chosen ply. The models behind it were trained on about 100,000 rated Lichess games from May and June 2021, mostly bullet and blitz. If every move of the pasted game has a clock time (`[%clk]` comments) and the TimeControl header is readable, the tab uses the clock model, which also sees the time left on each clock; otherwise it falls back to the clock-free model and says why in one sentence. An "Example with clock times" button loads a made-up game with made-up clock times.
-
-## Results at a glance
-
-### Pre-game model (Lichess games)
-
-Test set: 2,867 games. Log loss and Brier score: lower is better.
-
-| Model | Features | Test accuracy | Test log loss |
-| --- | --- | --- | --- |
-| Always "white wins" | none | 0.4995 | 0.8477 |
-| Saved model: logistic regression | rating gap only | 0.6195 | 0.7722 |
-| Gradient boosting + isotonic calibration | all pre-game features and opening | 0.6163 | 0.7688 |
-| Logistic regression | all pre-game features and opening | 0.609 | 0.7693 |
-| Soft voting (LR + RF + GB) | all pre-game features and opening | 0.6107 | 0.7705 |
-| Random forest | all pre-game features and opening | 0.6135 | 0.7790 |
-
-The best alternative is about 0.003 better in log loss than the saved model, which is within noise (see below), so the app keeps the simple model.
-
-Note: the figures in this table are per game. The live-game tables further down are per position (one row every 5 plies), so long games count many times. The two are not comparable: scored per position on the Kaggle test positions, the same saved pre-game model has log loss 0.8245, not 0.7722.
-
-### Personal analysis (one player's Chess.com games)
-
-Measured on one player's games; the file is private and not in this repository. 3,604 clean games, all as White. The first 2,522 games were used to fit and the newest 1,082 to test. Brier score on the expected score, lower is better.
-
-| Predictor | Test Brier score |
+| | Results predicted correctly |
 | --- | --- |
-| Constant (average score) | 0.2443 |
-| General Lichess model | 0.2283 |
-| Elo formula | 0.2220 |
-| Personal logistic curve on the rating gap | 0.2076 |
+| **Before the game**, from the two ratings | **54%** (always guessing White: 50%) |
+| **Move by move**, from the position and ratings | **60%** |
+| **Move by move, with clock times** | **64%** |
 
-### First live game model (Kaggle Lichess games, now the baseline)
+The before-the-game number is counted per game. The move-by-move numbers are counted over positions from move 3 to move 60. Most games are between players with similar ratings, which is hard to call, so 54% is close to what ratings alone allow. With a gap of more than 400 points it is 86%.
 
-These are the first live models, trained on the Kaggle dataset. They stay in the repository as the baseline; the app now uses the larger models described in the next section.
+## Run it
 
-Test set: 33,222 positions from 2,823 games. Accuracy by ply range (a ply is a half-move):
-
-| Model | 5 to 20 | 25 to 40 | 45 to 60 | 65 to 90 | 95 to 120 |
-| --- | --- | --- | --- | --- | --- |
-| Gradient boosting with ratings | 0.621 | 0.670 | 0.722 | 0.721 | 0.756 |
-| Gradient boosting, position only | 0.535 | 0.640 | 0.700 | 0.724 | 0.763 |
-| Ratings only (logistic regression) | 0.615 | 0.602 | 0.585 | 0.554 | 0.493 |
-| "More material wins" rule | 0.520 | 0.602 | 0.677 | 0.709 | 0.734 |
-
-Overall test log loss: 0.7075 with ratings against 0.8148 for ratings only. The model with ratings uses the board, the move number, the rating gap and both ratings; it does not use the time control.
-
-![Personal curve learning curve](docs/learning_curve.png)
-
-The learning curve above is measured on one player's games; the file is private and not in this repository. It shows the personal curve's mean Brier score on the newest 1,082 games when it is fitted on random subsets of the older games, with the 10th to 90th percentile band over 30 repeats.
-
-![Live game probabilities by ply](docs/live_model_curve.png)
-
-## Does it hold up on new data?
-
-The Kaggle test set above was reused across several experiments, so I tested again on Lichess months that no model had seen, from the Hugging Face copy of the Lichess database. All rows are per position, plies 5 to 120, and each test month was scored once. Calibration error is the mean gap between predicted and observed P(White wins) over 5 equal-count bins.
-
-### (a) The first live models on September 2021
-
-19,980 new games, 251,007 positions.
-
-| Model | Log loss | Brier | Accuracy | Calibration error |
-| --- | --- | --- | --- | --- |
-| Pre-game, rating gap only | 0.8638 | 0.5389 | 0.5255 | 0.0149 |
-| First live model, with ratings | 0.8125 | 0.4986 | 0.5965 | 0.0433 |
-| First live model, position only | 0.8249 | 0.5093 | 0.5808 | 0.0471 |
-
-The first live model still beats the rating gap alone on new games (log loss difference -0.0389, 95% range -0.0432 to -0.0342), but it is clearly worse than on the Kaggle test set (0.8125 against 0.7075) and its calibration error grew from 0.012 to 0.043.
-
-![First live models on September 2021](docs/fresh_test_curve.png)
-
-### (b) Larger models on a final October 2021 month
-
-The larger models were trained on 99,887 games from May and June 2021 (settings chosen on June with models trained on May), then scored once on 19,978 games from October 2021 (250,384 positions).
-
-| Model | Log loss | Brier | Accuracy | Calibration error |
-| --- | --- | --- | --- | --- |
-| Pre-game, rating gap only | 0.8668 | 0.5401 | 0.5231 | 0.0160 |
-| First live model, with ratings | 0.8177 | 0.5009 | 0.5945 | 0.0447 |
-| First live model, position only | 0.8291 | 0.5112 | 0.5788 | 0.0502 |
-| Large, with ratings (in the app) | 0.7924 | 0.4895 | 0.6023 | 0.0045 |
-| Large, position only (in the app) | 0.8073 | 0.5013 | 0.5835 | 0.0044 |
-| Large, with time control (not in the app) | 0.7879 | 0.4872 | 0.6028 | 0.0057 |
-
-The large model with ratings beats the first one (log loss -0.0236, 95% range -0.0261 to -0.0212) and is much better calibrated. Adding the time control helps a little more (log loss -0.0041, range -0.0049 to -0.0033), but that variant is not in the app, because the app does not read the time control.
-
-![Large models on October 2021](docs/large_model_curve.png)
-
-### (c) One player's Chess.com games
-
-4,049 games of one player, all as White, 45,767 positions; the file is private and not in this repository. Aggregates only.
-
-| Model | Log loss | Brier | Calibration error | Mean expected White score | Real White score |
-| --- | --- | --- | --- | --- | --- |
-| Pre-game, rating gap only | 0.7853 | 0.4894 | 0.1459 | 0.5503 | 0.6095 |
-| First live model, with ratings | 0.7663 | 0.4767 | 0.0685 | 0.5524 | 0.6095 |
-| First live model, position only | 0.7895 | 0.4956 | 0.0709 | 0.5628 | 0.6095 |
-| Large, with ratings | 0.7357 | 0.4555 | 0.0775 | 0.5641 | 0.6095 |
-| Large, position only | 0.7696 | 0.4874 | 0.0703 | 0.5481 | 0.6095 |
-
-The large models also beat the first ones here (with ratings: log loss -0.0252, 95% range -0.0308 to -0.0195), but no model is well calibrated on this platform: every one expects White to score between 4.5 and 6.1 points less than White really did.
-
-### Caveats for these tests
-
-- **One test month per platform.** October 2021 for Lichess and one player's games for Chess.com. The bootstrap ranges show game-to-game noise, not how much results move from month to month.
-- **More data alone is not proven.** Between the first and the large models, the data source (Kaggle against the 2021 Lichess database), the amount of data and the settings all changed at once.
-- **The Chess.com bias is unexplained.** Every model expects White to score about 5 points less than real on these games. I cannot tell whether that comes from the player's rating lagging behind their play, the scale difference between the two sites, or simply one unusual player.
-- **Games are not fully independent.** The bootstrap treats games as independent, but players repeat, especially in one player's own games, so the real uncertainty is wider than the ranges shown.
-- **Games that end on the clock** cannot be predicted from the board. On October 2021 they are the worst slice for the large model with ratings (log loss 0.8236 against 0.7744, calibration error 0.0694).
-- **Classical games are too few to read** (134 games in October 2021).
-- **The calibration error is the 5-bin version on P(White wins)** only; it says nothing direct about draws.
-
-## Neural network experiment
-
-I also tried a small convolutional network that reads the board directly (17 planes of 8 by 8: one per piece type and colour, castling rights and side to move). It was trained on a seeded half of the training games (560,270 positions) because a full epoch took too long on a laptop CPU, with one seed and no tuning, and scored once on October 2021.
-
-| Model | Log loss | Brier | Accuracy | Calibration error |
-| --- | --- | --- | --- | --- |
-| Network A: board only | 0.8210 | 0.5113 | 0.5699 | 0.0066 |
-| Network B: board and ratings | 0.8138 | 0.5042 | 0.5825 | 0.0366 |
-| Network C: board, ratings and hand-made features | 0.7991 | 0.4924 | 0.6006 | 0.0105 |
-| Large boosting, position only | 0.8073 | 0.5013 | 0.5835 | 0.0044 |
-| Large boosting, with ratings (in the app) | 0.7924 | 0.4895 | 0.6023 | 0.0045 |
-| Average of network C and large boosting with ratings | 0.7928 | 0.4893 | 0.6036 | 0.0097 |
-
-No network beat the hand-made features with gradient boosting. Network C minus boosting with ratings is +0.0070 in log loss (95% range +0.0057 to +0.0081), network A minus boosting position only +0.0130 (+0.0117 to +0.0143), and averaging network C with boosting did not help (+0.0011, range +0.0005 to +0.0017). Caveats: one seed, half the training games, a small network, no tuning, and one test month, so this says only that this network did not beat boosting, not that a network cannot.
-
-![Neural network validation loss per epoch](docs/nn_curve.png)
-
-## Calibration and error analysis
-
-**Post-hoc calibration.** Three calibrators (temperature scaling, per-class isotonic regression and a single logit shift between White and Black) were fitted on a separate month, August 2021, and compared by 5-fold cross-validation grouped by game within August. None beat leaving the model alone (cross-validated log loss 0.7899 for both no calibration and temperature scaling). On October 2021, used here a second time for analysis only, temperature scaling changed log loss by -0.0006 (95% range -0.0007 to -0.0005): real but negligible. The large model is already well calibrated on Lichess.
-
-**Platform shift.** The August calibrator does not fix the Chess.com bias: on one player's games the mean expected White score moves from 0.5641 to 0.5651 against a real 0.6095. A one-parameter shift fitted on the player's earlier games and scored on the later ones overshoots (expected 0.61 against a real 0.591), and its effect on log loss depends on how games are weighted (0.7293 against 0.7318 per position, but +0.0053 worse per game, 95% range +0.0001 to +0.0108). So a personal correction is not a reliable fix either.
-
-**Where the large model goes wrong** (October 2021, the large model with ratings, analysis only):
-
-- **Games that end on time:** 36.61% of positions but 38.05% of the total log loss (log loss 0.8236 against 0.7744).
-- **Strong players:** average rating over 2100 has log loss 0.8414, the worst rating band.
-- **Close rating gaps:** gaps of 0 to 50 points are 62.98% of positions and 64.3% of the loss; gaps over 200 are the easiest (0.6073).
-- **Draws:** the predicted draw rate tracks the real one by ply band (for example 0.1029 against 0.1014 at plies 65 to 90), but draw is the most likely class in only 0.39% of positions. Calling a draw when P(draw) is at least 0.25 catches 9.01% of draws with 35.53% precision.
-
-![Reliability of the large model with ratings](docs/reliability.png)
-
-## Clock features
-
-The same training games were sampled again with their clock comments, and ten clock features were added to the live features: the seconds left on each clock, the log ratio of the two clocks, their sum, each clock as a fraction of the base time, and the seconds each side spent on its last two moves. Every feature uses only the clocks up to that ply. Settings were chosen on June 2021 (trained on May) and the models were scored once on October 2021. Clock comments are on 99.84% of the training games and 99.85% of the October games.
-
-| Model (October 2021) | Log loss | Brier | Accuracy | Calibration error |
-| --- | --- | --- | --- | --- |
-| Large, with ratings (no clock) | 0.7924 | 0.4895 | 0.6023 | 0.0045 |
-| Large, position only (no clock) | 0.8073 | 0.5013 | 0.5835 | 0.0044 |
-| With ratings plus clock (in the app for games with clocks) | 0.7385 | 0.4512 | 0.6410 | 0.0034 |
-| Position only plus clock (in the app for games with clocks) | 0.7509 | 0.4609 | 0.6271 | 0.0034 |
-| With ratings plus clock plus time group | 0.7387 | 0.4513 | 0.6415 | 0.0036 |
-
-With ratings plus clock minus the large model with ratings is -0.0489 in log loss (95% range -0.0517 to -0.0463), and position only plus clock minus the large position-only model is -0.0517 (-0.0545 to -0.0490). Adding the time group on top of the clock changes nothing (+0.0001, range -0.0003 to +0.0004).
-
-**Where the gain comes from** (log loss, large with ratings against with ratings plus clock):
-
-- **Games that end on time:** 0.8236 against 0.6724, and the calibration error falls from 0.0694 to 0.0122.
-- **Games that do not end on time:** 0.7744 against 0.7767, so the clock does not help there.
-- **By time group:** bullet 0.7875 against 0.7007, blitz 0.7973 against 0.7577, rapid 0.7920 against 0.7728, and classical 0.7103 against 0.6833 (only 134 games).
-
-**Which clock features matter.** On June 2021, shuffling all clock features together raises the log loss of the model with ratings by 0.1277; alone, the log ratio of the two clocks matters most (0.0567), then each clock (0.0113), and every other clock feature adds 0.0018 or less.
-
-**Caveats.**
-
-- The gain comes from seeing who is short of time, not from judging positions better.
-- It was tested on one Lichess month (October 2021).
-- One player's Chess.com file has no clock comments at all (0 of 4,072 games), so the clock model is untested on Chess.com games.
-- Negative time-spent values (Lichess lets a player add time to the opponent's clock) were not cleaned.
-
-![Log loss by ply with and without clock features](docs/clock_curve.png)
-
-## What I tested and what I found
-
-**Pre-game.** The rating gap carries almost all the information. Adding both ratings, the time control, the rated flag and the opening each moved test log loss by less than 0.003 (logistic regression: 0.7722, 0.7704, 0.7705, 0.7693; gradient boosting: 0.7745, 0.7721, 0.7731, 0.7721). Permutation importance agrees: the rating gap scores 0.094, the individual ratings about 0.007 to 0.009, and the opening about 0.003. A paired bootstrap of the soft voting ensemble minus the saved model gives -0.0017 (95% range -0.0055 to 0.0018), so the more complex models are not reliably better. The opening is only known after the first moves, so I count it as early-game information rather than pre-game information.
-
-**Personal analysis.** These numbers were measured on one player's games; the file is private and not in this repository. The personal curve beats the Elo formula (paired bootstrap -0.0144, 95% range -0.0216 to -0.0071) and the constant (-0.0367, range -0.0467 to -0.0263). Its slope is about 1.96 per 100 rating points against 0.576 for Elo, roughly 3.4 times steeper. I do not know why. Form, streak and time-control features added nothing measurable: gradient boosting scored 0.2078, a random forest 0.2085 and logistic regression with extra features 0.2087. On the newest games the curve was about 3 points too optimistic (mean predicted 0.572, actual 0.538). The learning curve shows that 50 games already beat Elo on average, but the 10th to 90th percentile band still reaches above the Elo line; from 100 games the whole band is below both the Elo and the general-model lines, and there is little gain beyond about 800 games (mean Brier 0.2195 at 50 games, 0.2113 at 100, 0.2078 at 800 and 0.2076 with all 2,522). The app therefore shows a personal number only with at least 200 clean games and a rating gap inside the 5th to 95th percentile of the user's own gaps, and it always shows the actual record in similar games next to it.
-
-**Live game.** The position matters more as the game goes on. Early on, the ratings are the better signal. In the later ply ranges the position-only model is about as accurate as the model with ratings (0.724 against 0.721 at plies 65 to 90 and 0.763 against 0.756 at plies 95 to 120, which is within noise), while the ratings-only model falls below 50%. A paired bootstrap by game gives -0.0898 (95% range -0.0985 to -0.0805) for the model with ratings minus ratings only, and -0.0458 (-0.0550 to -0.0364) for with ratings minus position only. The calibration error of P(White wins) is 0.012 overall and between 0.011 and 0.045 across the ply ranges; the 95 to 120 range is above my own limit of 0.03. A calibrated version was tried and was worse (overall log loss 0.7131 against 0.7075), so it is not used. The estimates are therefore less reliable after ply 60. Material balance is by far the most important feature (permutation importance 0.153), then the rating gap (0.075); everything else is 0.010 or less (mobility 0.009 to 0.010, the individual ratings about 0.003). One model for all moves ties or beats the separate per-checkpoint gradient boosting models at plies 10, 20, 30 and 60 and is slightly worse at ply 40 (log loss 0.6922 against 0.6890). Positions between the training plies score only 0.0002 to 0.0126 worse in log loss, so the app shows the curve at every move. The tuning (learning rate 0.03 or 0.05, depth 3 or 4) chose the smallest settings in the grid again, so a smaller setting might do slightly better. These findings are for the first live models; the larger models are compared in "Does it hold up on new data?".
-
-## What did not work
-
-- **Predicting draws.** Draw recall is 0 for every pre-game model. Draws are about 5% of games and nothing I tried separates them from decisive games.
-- **More complex pre-game models.** Gradient boosting, random forests, a neural network and an ensemble did not beat logistic regression on the rating gap by more than noise.
-- **Recency weighting** of the personal curve: 0.2077 to 0.2089 against 0.2076 unweighted (bootstrap +0.0005, range -0.0012 to 0.0021), and it did not fix the optimism on the newest games. Measured on one player's games; the file is private and not in this repository.
-- **A time-control adjustment** to the personal curve scored 0.2068, but the gain was not reliable.
-- **Time control in the live model.** The first version of the live model used the time control and a "rated" flag as inputs. Only 204 of the 19,113 training games have a base time of 1 to 4 minutes, and the 56 three-minute games went 57% to Black with no draws, so the model said Black wins about 65 to 69% at every move of a 3-minute game. I found this while testing real Chess.com style input, traced it, and removed the two features. The new model scores about the same (new minus old log loss -0.0028, 95% range -0.0078 to 0.0022, so not reliably different).
-- **The neural network** for in-game prediction was the worst of the three models in log loss at every checkpoint except 60 plies, where logistic regression was worse.
-
-## Limitations
-
-- **No tactics.** The live model has no search, so it can badly misjudge sacrifices and mating attacks. The Opera Game example in the app shows this: the model favours Black just before White mates.
-- **Draws are almost never predicted.**
-- **Different rating scales.** Chess.com and Lichess ratings are not on the same scale, so the Lichess-trained models are only a rough guide for Chess.com games.
-- **One player.** The personal analysis was developed and tested on one player's games, and the 200-game threshold comes from that one player.
-- **One fresh month.** The Kaggle test games were reused across several experiments. The September and October 2021 tests are fresh, but each is a single month of one site.
-- **Rating gaps outside a player's own range** are not predicted by the personal curve.
-- **Old ratings.** The live models learned 2021 Lichess ratings, and the pre-game model learned the Kaggle dataset's ratings; ratings today may differ.
-- **Bullet and blitz.** The clock-free live models do not use the time control or the clock. Many bullet and blitz games are decided on the clock rather than on the board, so their estimates there are less reliable. The clock models fix much of this, but only for games with a clock time on every move and a readable TimeControl header, and they were tested only on Lichess.
-- **Later in the game.** The in-game estimates are not shown before ply 5 and are least reliable after ply 120, where there is much less data.
-- **Other endings.** Checkmate, stalemate and insufficient material are shown as the real result, not as model estimates. Other draws and resignations are not detected.
-
-## Method notes
-
-- **Leakage.** No feature known only after the game is used: not the result, the number of moves, how the game ended or later moves. In-game rows use only the board after that ply plus pre-game information, and the code has a guard that rejects forbidden columns. The rating-change columns of the Lichess database are known only after the game and are never read.
-- **Game-level splits.** The Kaggle data is split 70/15/15, stratified on the result, with random_state=42. Every position from a game stays in that game's split, and cross-validation for the live model is grouped by game. The 2021 Lichess sets are whole months, with no game or month shared between training and test. The personal analysis is split by date: older games to fit, newer games to test.
-- **Duplicates.** The Kaggle file has 20,058 rows; 945 repeated game ids were dropped before splitting, leaving 19,113 games. 318 games shorter than 5 plies have no live-model positions.
-- **Model choice.** All settings were chosen on development or validation data only. Each test set was scored once per model and never used to choose anything.
-- **Bootstrap ranges.** "95% range" means a paired bootstrap: test games are resampled 1,000 times and the difference between two models is recomputed each time. If the range includes 0, the difference is not reliable.
-- **Log loss:** the average of minus the log of the probability the model gave to the actual result; lower is better, and it punishes confident mistakes.
-- **Brier score:** the average squared gap between the predicted and the actual score; lower is better, and 0.25 is what always predicting 50% would get on decisive games.
-
-## Model card
-
-- **Purpose.** Estimate the chances of a white win, a draw and a black win before a game (from ratings) and during a game (from the position), for learning and curiosity.
-- **Training data.** Pre-game: 19,113 unique Lichess games from the Kaggle dataset [Chess Game Dataset (Lichess)](https://www.kaggle.com/datasets/datasnaek/chess). Live (in the app): 99,887 rated Lichess games from May and June 2021, 1,246,076 positions, one every 5 plies from ply 5 to 120, mostly bullet and blitz, from the Hugging Face copy of the Lichess database. The first live models (the baseline) used 219,312 positions from 18,795 Kaggle games.
-- **Features.** Pre-game: the rating gap (white minus black). Live: material and piece counts, castling rights and king position, development, centre control, mobility, pawn structure (doubled, isolated and passed pawns), check, and pieces attacked but not defended, plus the ply number (47 features), and optionally the rating gap and both ratings (50 features). The clock models add the ten clock features described in "Clock features". No "rated" flag, and the clock-free models use no time control or clock.
-- **Models.** Pre-game: logistic regression (`chess_model.joblib`). Live, in the app: gradient boosting with learning rate 0.05, chosen on June 2021 with models trained on May 2021 and refit on both months (`live_model_large_with_ratings.joblib`, `live_model_large_position_only.joblib`, settings in `live_model_meta.json`). For games with clock times: the same set-up with the clock features (`live_model_clock_with_ratings.joblib`, `live_model_clock_position_only.joblib`, typical clock values in `live_model_baselines_clock.json`). Baseline: the first live models (`live_model_with_ratings.joblib`, `live_model_position_only.joblib`).
-- **Metrics.** Pre-game test accuracy 0.6195 and log loss 0.7722 (per game). Live, on October 2021 (per position): log loss 0.7924 with ratings and 0.8073 position only, calibration error 0.0045 and 0.0044; with the clock features, 0.7385 and 0.7509.
-- **Intended use.** Exploring how ratings and simple position features relate to results, and looking back at a finished game.
-- **Limitations.** No tactical search, no draw prediction, ratings from one site and one period, the clock only when every move has a clock time, the clock models untested outside Lichess, poor calibration of the clock-free models on games that end on time, poor calibration on another site's ratings, and less data for long games. The first pre-game model was trained in a notebook that is not in this repository; the saved model scores about 0.62 accuracy on the re-split, deduplicated test set.
-- **Must not be used for.** Betting, judging a player's strength or honesty (for example as evidence of cheating), advice during a live game, or replacing a chess engine.
-
-## Privacy
-
-- Uploaded PGN files and pasted games are processed in the server's memory and are not saved to disk or to a database.
-- The personal analysis keeps the cleaned games, without any names, in the browser session's state only, and you can clear them from the page.
-- The Live game tab reads only the moves, the clock comments and the WhiteElo, BlackElo and TimeControl headers. TimeControl is used only to decide whether the clock model can be used and to work out its clock features, and it is never shown. Event, player names, sites and dates are ignored and never shown.
-- The page reads games with a quiet parser so that header text is not written to the server log. I have not audited the hosting platform's own logs.
-
-## SQL layer
-
-The game report in the "Analyse your games" tab can also be made with SQL. `games_db.py` loads the cleaned games into an SQLite database (a games table with indexes) and runs the grouped queries; column names are checked against a fixed list and values are passed as query parameters. `sql_report.py` prints the report from a PGN file (`python sql_report.py path/to/games.pgn`), with no names printed. `docs/sql_examples.md` shows five example queries, including a window function for a rolling average over the last 20 games; `test_games_db.py` runs them and checks that the SQL report matches the pandas version.
-
-## Tests and CI
-
-Every push and pull request to `main` runs the test scripts on GitHub Actions (`.github/workflows/tests.yml`): Python 3.13 on Ubuntu, `pip install -r requirements.txt`, then one step per test script. The scripts use made-up games, the public-domain Opera Game and the saved models. `test_pgn_tools.py` and `test_report_tools.py` also have a second part that reads a private PGN file; on GitHub it is missing, so they run the made-up tests, print a line saying the second part was skipped, and finish normally. Set the `PRIVATE_PGN` environment variable to point them at your own PGN file. `test_big_data_tools.py` needs fsspec, which is not in `requirements.txt`: CI installs it in a separate step, and without it the test prints a skip message. A second CI job builds the Docker image and checks that the app answers its health check.
-
-## Run it locally and reproduce the experiments
-
-Requires Python 3 (I used 3.13). From the project folder:
+Needs Python 3 (I used 3.13). From the project folder:
 
 ```bash
 python -m venv .venv
@@ -265,60 +29,28 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-The app opens at http://localhost:8501.
-
-### Run with Docker
+The app opens at http://localhost:8501. Or with Docker:
 
 ```bash
 docker build -t chess-outcome-predictor .
 docker run --rm -p 8501:8501 chess-outcome-predictor
 ```
 
-Then open http://localhost:8501.
+Run the tests with `python -m tests.run_all`. Retrain the pre-game model with `python -m experiments.train_pregame_model` (it needs the 2021 Lichess data; if the data is missing, it prints how to download it).
 
-### Kaggle experiments
+## What's in the folder
 
-To rerun the first experiments, download `games.csv` from the Kaggle dataset [Chess Game Dataset (Lichess)](https://www.kaggle.com/datasets/datasnaek/chess) and save it as `data/games.csv` (the `data/` folder is git-ignored). The charts need matplotlib, which the app does not:
+| Folder | What it holds |
+| --- | --- |
+| `app.py` | The app's entry point, with its four tabs |
+| `chess_app/` | The app's code: one module per tab and the tools they use |
+| `models/` | The saved models the app loads |
+| `experiments/` | The scripts that train and test the models |
+| `tests/` | One test script per module, and `run_all.py` |
+| `docs/` | The detailed write-up, and every results table and chart in `docs/results/` |
 
-```bash
-pip install matplotlib
-python general_experiments.py      # pre-game models, writes docs/general_model_results.csv
-python inplay_experiments.py       # checkpoint models, writes docs/inplay_results.csv and docs/inplay_curve.png
-python live_model_experiments.py   # first live models, writes their .joblib files, docs/live_model_results.csv and docs/live_model_curve.png
-```
+## More detail
 
-`live_model_experiments.py` takes about 15 minutes from scratch, or about 5 minutes when it can reuse its cached feature table (`data/live_features.csv`), and it overwrites the baseline live models. The personal analysis and `docs/learning_curve.png` need a private PGN file that is not in this repository.
+[**docs/details.md**](docs/details.md) has the full story: every experiment and its results, what did not work, the caveats and limitations, how the models were tested, the model card and the privacy notes.
 
-### Big-data experiments (2021 Lichess months)
-
-These need pyarrow and huggingface_hub, which are not in `requirements.txt`, and they download about 1 GB in total (only a few columns of randomly chosen row groups are read). Games are sampled with `big_data_tools.build_parts`:
-
-```bash
-pip install matplotlib pyarrow huggingface_hub
-python -c "from big_data_tools import build_parts as b; b('train', '2021-05', 50000, 11, 'data/biglichess/train_parts'); b('train', '2021-06', 50000, 12, 'data/biglichess/train_parts'); b('test', '2021-09', 20000, 21, 'data/biglichess/test_parts')"
-python fresh_test.py                          # first live models on September 2021
-python large_model_experiments.py build       # samples October 2021 (seed 31)
-python large_model_experiments.py select      # settings grid: train May, validate June
-python large_model_experiments.py refit       # refit on May and June, save the large models
-python large_model_experiments.py final       # the one final test on October 2021
-python external_check.py                      # needs a private PGN file (PRIVATE_PGN)
-python clock_experiments.py build 2021-05     # the same games again, with clock features (also 2021-06 and 2021-10)
-python clock_experiments.py check             # the live features must equal the earlier cache
-python clock_experiments.py select            # settings: train May, validate June
-python clock_experiments.py refit             # refit on May and June, save the clock models
-python clock_experiments.py final             # the one final test on October 2021
-```
-
-The settings grid takes about 45 minutes on a laptop. `fresh_test.py` writes `docs/fresh_test_results.csv` and `docs/fresh_test_curve.png`; `large_model_experiments.py` writes `docs/large_model_results.csv` and `docs/large_model_curve.png`; `external_check.py` writes `docs/external_check_results.csv`; `clock_experiments.py` writes `docs/clock_results.csv` and `docs/clock_curve.png`.
-
-### File map
-
-- **App:** `app.py` (page and first tab), `analysis_page.py` (Analyse your games), `live_game_page.py` (Live game).
-- **Tools:** `pgn_tools.py`, `report_tools.py`, `ml_tools.py`, `eval_tools.py`, `calculator_tools.py`, `inplay_tools.py`, `live_model_tools.py`, `live_explain.py` (what the model leaned on), `data_quality.py`, `games_db.py`, `big_data_tools.py`, `clock_tools.py` (clock features).
-- **Experiments:** `general_experiments.py`, `inplay_experiments.py`, `live_model_experiments.py`, `fresh_test.py`, `large_model_experiments.py`, `external_check.py`, `clock_experiments.py`, `sql_report.py`, with results and charts in `docs/`.
-- **Models:** `chess_model.joblib`, `live_model_large_with_ratings.joblib` and `live_model_large_position_only.joblib` (used by the app), `live_model_clock_with_ratings.joblib` and `live_model_clock_position_only.joblib` (used by the app for games with clock times), `live_model_with_ratings.joblib` and `live_model_position_only.joblib` (baseline), `live_model_meta.json`, `live_model_baselines.json` and `live_model_baselines_clock.json` (typical values for the explanations).
-- **Tests:** one `test_*.py` script per module, run by `.github/workflows/tests.yml`.
-
-## How this was built
-
-I built this with Claude and Claude Code as coding assistants; I chose the questions, reviewed every result and decided what to keep.
+In short: the models have no tactical search, almost never predict draws, and learned 2021 Lichess ratings, so treat them as a rough guide. Chess.com ratings in particular are on a different scale. Don't use the app for betting or for judging a player.

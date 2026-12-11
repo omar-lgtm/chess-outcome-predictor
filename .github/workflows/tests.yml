@@ -21,47 +21,16 @@ jobs:
           python-version: "3.13"
           cache: pip
 
+      # requirements.txt is all the app needs. The big-data test also needs
+      # fsspec (without it, that test skips itself).
       - name: Install requirements
-        run: pip install -r requirements.txt
+        run: |
+          pip install -r requirements.txt
+          pip install fsspec
 
-      # No extra packages are needed: every test passes with requirements.txt
-      # alone (checked in a fresh environment).
-
-      - name: Test pgn_tools
-        run: python test_pgn_tools.py
-      - name: Test report_tools
-        run: python test_report_tools.py
-      - name: Test ml_tools
-        run: python test_ml_tools.py
-      - name: Test eval_tools
-        run: python test_eval_tools.py
-      - name: Test calculator_tools and the personal odds section
-        run: python test_calculator_tools.py
-      - name: Test general_experiments helpers
-        run: python test_general_experiments.py
-      - name: Test inplay_tools
-        run: python test_inplay_tools.py
-      - name: Test live_model_tools
-        run: python test_live_model_tools.py
-      - name: Test the Live game tab
-        run: python test_live_game_page.py
-      - name: Test the SQL version of the report
-        run: python test_games_db.py
-      - name: Test the data-quality report
-        run: python test_data_quality.py
-      - name: Test the live-model explanations
-        run: python test_live_explain.py
-      - name: Test the Results tab
-        run: python test_results_page.py
-      - name: Test the clock models in the Live game tab
-        run: python test_live_clock.py
-
-      # fsspec is not in requirements.txt: the app does not need it, only the
-      # big-data test does. Without it that test skips itself.
-      - name: pip install fsspec (needed only by test_big_data_tools.py)
-        run: pip install fsspec
-      - name: Test big_data_tools
-        run: python test_big_data_tools.py
+      # Runs every tests/test_*.py script and prints one PASS or FAIL line each.
+      - name: Run all tests
+        run: python -m tests.run_all
 
   docker:
     runs-on: ubuntu-latest

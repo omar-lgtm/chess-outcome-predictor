@@ -1,0 +1,6 @@
+dataset,model,games,accuracy,log_loss,brier
+"Lichess, October 2021","Class shares, no ratings",19978,0.4993,0.8359,0.538
+"Lichess, October 2021",Kaggle model (before),19978,0.5423,0.8144,0.5183
+"Lichess, October 2021",2021 model (in the app),19978,0.5417,0.8136,0.5181
+Kaggle test split,Kaggle model (before),2867,0.6195,0.7722,0.476
+Kaggle test split,2021 model (in the app),2867,0.616,0.7729,0.4759
