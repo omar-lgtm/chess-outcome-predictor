@@ -11,6 +11,7 @@ Contents:
 [Neural network experiment](#neural-network-experiment) ·
 [Calibration and error analysis](#calibration-and-error-analysis) ·
 [Clock features](#clock-features) ·
+[Engine evaluation](#engine-evaluation) ·
 [What I tested and what I found](#what-i-tested-and-what-i-found) ·
 [What did not work](#what-did-not-work) ·
 [Limitations](#limitations) ·
@@ -222,6 +223,54 @@ With ratings plus clock minus the large model with ratings is -0.0489 in log los
 
 ![Log loss by ply with and without clock features](results/clock_curve.png)
 
+## Engine evaluation
+
+The live models only see material and simple position features, so they are too materialistic: a sacrifice that wins looks like lost material until the attack lands. This experiment adds Stockfish's evaluation of each position as an input ([`experiments/engine_eval_experiments.py`](../experiments/engine_eval_experiments.py), features in [`chess_app/engine_tools.py`](../chess_app/engine_tools.py)). Two features: the evaluation in pawns from White's point of view, clipped to ±10 (a forced mate counts as ±10), and whether either side has a forced mate (+1, −1 or 0). The evaluation is of the position after that move, so it is known at that ply.
+
+**Data.** About 7 to 9% of 2021 Lichess games were analysed on Lichess, so their move text carries an `[%eval]` comment after each move. 20,000 such games were sampled from May 2021 and 20,000 from June 2021 for training (488,000 positions), and 10,000 from October 2021 for the one final test (122,000 positions). Building the three months read about 940 MB. Every sampled position has an evaluation. Analysed games are not a random sample (someone asked for the analysis), so all the models below, including those without an engine, are scored on the same analysed October games. A control model, with the same features as the app's model with ratings but retrained on the analysed games, separates the gain from the evaluation from the change of training games. Settings were chosen on June 2021 (trained on May), then the models were refit on both months.
+
+**Final test, October 2021 (analysed games, per position):**
+
+| Model | Log loss | Brier | Accuracy | Calibration error |
+| --- | --- | --- | --- | --- |
+| Large, with ratings (no engine; in the app before) | 0.7875 | 0.4951 | 0.6004 | 0.0195 |
+| Large, position only (no engine; in the app before) | 0.7644 | 0.4781 | 0.6068 | 0.0227 |
+| Control: with ratings, retrained on analysed games (no engine) | 0.7470 | 0.4677 | 0.6192 | 0.0089 |
+| **With ratings plus engine (in the app)** | **0.7175** | **0.4446** | **0.6491** | **0.0060** |
+| **Position only plus engine (in the app)** | **0.7305** | **0.4533** | **0.6385** | **0.0063** |
+| Engine, ratings and ply only | 0.7215 | 0.4463 | 0.6487 | 0.0063 |
+| With ratings, engine and clock (not in the app) | 0.6836 | 0.4206 | 0.6708 | 0.0057 |
+
+Paired bootstrap by game (10,000 games), log loss, negative means the first is better:
+
+- With ratings plus engine minus the large model with ratings: **−0.0768** (95% range −0.0827 to −0.0709).
+- With ratings plus engine minus the control: **−0.0334** (−0.0356 to −0.0311). This is the gain from the evaluation itself.
+- The control minus the large model with ratings: −0.0434 (−0.0489 to −0.0380). Retraining on analysed games also helps on analysed games, so part of the total gain comes from matching the test population.
+- Position only plus engine minus the large position-only model: −0.0399 (−0.0426 to −0.0374).
+- Engine, ratings and ply only minus with ratings plus engine: +0.0035 (+0.0027 to +0.0043). With the evaluation, the 47 hand-made position features add little.
+- With ratings, engine and clock minus with ratings plus engine: −0.0328 (−0.0360 to −0.0295).
+
+**Where material misleads.** These slices test the "too materialistic" problem directly (with ratings, no engine → with ratings plus engine):
+
+| Positions | Count | Log loss | Accuracy |
+| --- | --- | --- | --- |
+| Material and engine point opposite ways (material ±2 or more, engine ±1 or more the other way) | 3,338 | 0.9184 → 0.7025 | 46% → 68% |
+| Material level (within 1 pawn), engine sees 3 pawns or more | 18,323 | 0.8027 → 0.6820 | 61% → 70% |
+| A forced mate on the board | 7,350 | 0.4840 → 0.3561 | 85% → 90% |
+| Material and engine agree (within 1.5 pawns) | 54,975 | 0.8488 → 0.7999 | 53% → 57% |
+
+The gain grows with the game: in log loss it is −0.050 at plies 5 to 20 and −0.08 to −0.09 from ply 45 on. The engine does not help on **games that end on time** (0.7987 against the control's 0.7866): a good position does not stop a player losing on the clock. The clock does, which is why the model with both the engine and the clock is the best here.
+
+**In the app.** The Move by move tab uses the engine models when it has an evaluation for each move: from the game's own `[%eval]` comments if at least 90% of its moves carry one (the same source as the training data), otherwise from a local Stockfish run for 0.05 seconds per position. On Streamlit Community Cloud, `packages.txt` installs the Debian `stockfish` package; the Docker image installs it too. Without either, the tab uses the models without an engine, as before, and says so. A checkbox turns the engine off. With an engine, the clock models are not used (the model with both was only an experiment).
+
+**Caveats.**
+
+- **Quick Stockfish is not Lichess's analysis.** The training evaluations came from Lichess's server analysis in 2021 (Stockfish 12 to 14, deeper search). The app's 0.05-second evaluation is shallower, and newer Stockfish versions (15.1 and later) rescale their evaluations so that +1.00 means about a 50% win chance, which is not the 2021 scale. `python -m experiments.engine_eval_experiments engine-check` scores the engine model on 300 October games with a local Stockfish at 0.02, 0.05 and 0.1 seconds per position against the Lichess evaluations, to measure this. *It has not been run yet: it needs a local Stockfish.*
+- **Analysed games only.** The engine models were trained and tested on games someone chose to analyse. They are 50% blitz, 28% rapid and 20% bullet, with 3% draws.
+- **One test month, one site**, as for the other live models.
+
+![Log loss by ply with and without the engine evaluation](results/engine_curve.png)
+
 ## What I tested and what I found
 
 **Pre-game.** The rating gap carries almost all the information. Adding both ratings, the time control, the rated flag and the opening each moved test log loss by less than 0.003 (logistic regression: 0.7722, 0.7704, 0.7705, 0.7693; gradient boosting: 0.7745, 0.7721, 0.7731, 0.7721). Permutation importance agrees: the rating gap scores 0.094, the individual ratings about 0.007 to 0.009, and the opening about 0.003. A paired bootstrap of the soft voting ensemble minus the saved model gives -0.0017 (95% range -0.0055 to 0.0018), so the more complex models are not reliably better. The opening is only known after the first moves, so I count it as early-game information rather than pre-game information. Retraining on five times as much 2021 data also changed almost nothing (see [Pre-game model](#pre-game-model)).
@@ -242,7 +291,7 @@ With ratings plus clock minus the large model with ratings is -0.0489 in log los
 
 ## Limitations
 
-- **No tactics.** The live model has no search, so it can badly misjudge sacrifices and mating attacks. The Opera Game example in the app shows this: the model favours Black just before White mates.
+- **No tactics without an engine.** The live models without an engine have no search, so they can badly misjudge sacrifices and mating attacks. The Opera Game example in the app shows this: the model favours Black just before White mates. The engine models fix much of this (see [Engine evaluation](#engine-evaluation)), but only when the game has Lichess analysis comments or Stockfish is installed where the app runs, and a quick Stockfish evaluation is shallower than the one they learned from.
 - **Draws are almost never predicted.**
 - **Different rating scales.** Chess.com and Lichess ratings are not on the same scale, so the Lichess-trained models are only a rough guide for Chess.com games.
 - **One player.** The personal analysis was developed and tested on one player's games, and the 200-game threshold comes from that one player.
@@ -268,8 +317,8 @@ With ratings plus clock minus the large model with ratings is -0.0489 in log los
 - **Purpose.** Estimate the chances of a white win, a draw and a black win before a game (from ratings) and during a game (from the position), for learning and curiosity.
 - **Training data.** Pre-game: 99,887 rated Lichess games from May and June 2021, one row per game. Live (in the app): the same 99,887 games, 1,246,076 positions, one every 5 plies from ply 5 to 120, mostly bullet and blitz. Both come from the Hugging Face copy of the Lichess database. The first models (baselines) used the Kaggle dataset [Chess Game Dataset (Lichess)](https://www.kaggle.com/datasets/datasnaek/chess): 19,113 unique games for the first pre-game model, 219,312 positions from 18,795 games for the first live models.
 - **Features.** Pre-game: the rating gap (white minus black). Live: material and piece counts, castling rights and king position, development, centre control, mobility, pawn structure (doubled, isolated and passed pawns), check, and pieces attacked but not defended, plus the ply number (47 features), and optionally the rating gap and both ratings (50 features). The clock models add the ten clock features described in "Clock features". No "rated" flag, and the clock-free models use no time control or clock.
-- **Models** (all in [`models/`](../models/)). Pre-game: logistic regression (`pregame_model.joblib`, made by `experiments/train_pregame_model.py`). Live, in the app: gradient boosting with learning rate 0.05, chosen on June 2021 with models trained on May 2021 and refit on both months (`live_model_large_with_ratings.joblib`, `live_model_large_position_only.joblib`, settings in `live_model_meta.json`). For games with clock times: the same set-up with the clock features (`live_model_clock_with_ratings.joblib`, `live_model_clock_position_only.joblib`, typical clock values in `live_model_baselines_clock.json`). Baselines used by the experiments: the first pre-game model (`pregame_model_kaggle.joblib`) and the first live models (`live_model_with_ratings.joblib`, `live_model_position_only.joblib`).
-- **Metrics.** Pre-game, on October 2021 (per game): accuracy 0.5417, log loss 0.8136. Live, on October 2021 (per position): log loss 0.7924 with ratings and 0.8073 position only, calibration error 0.0045 and 0.0044; with the clock features, 0.7385 and 0.7509.
+- **Models** (all in [`models/`](../models/)). Pre-game: logistic regression (`pregame_model.joblib`, made by `experiments/train_pregame_model.py`). Live, in the app: gradient boosting with learning rate 0.05, chosen on June 2021 with models trained on May 2021 and refit on both months (`live_model_large_with_ratings.joblib`, `live_model_large_position_only.joblib`, settings in `live_model_meta.json`). For games with clock times: the same set-up with the clock features (`live_model_clock_with_ratings.joblib`, `live_model_clock_position_only.joblib`, typical clock values in `live_model_baselines_clock.json`). With an engine evaluation: the same set-up with the two engine features, trained on analysed games (`live_model_engine_with_ratings.joblib`, `live_model_engine_position_only.joblib`, typical values in `live_model_baselines_engine.json`, made by `experiments/engine_eval_experiments.py`). Baselines used by the experiments: the first pre-game model (`pregame_model_kaggle.joblib`) and the first live models (`live_model_with_ratings.joblib`, `live_model_position_only.joblib`).
+- **Metrics.** Pre-game, on October 2021 (per game): accuracy 0.5417, log loss 0.8136. Live, on October 2021 (per position): log loss 0.7924 with ratings and 0.8073 position only, calibration error 0.0045 and 0.0044; with the clock features, 0.7385 and 0.7509. On analysed October 2021 games, with the engine evaluation: 0.7175 with ratings and 0.7305 position only (against 0.7875 and 0.7644 without).
 - **Intended use.** Exploring how ratings and simple position features relate to results, and looking back at a finished game.
 - **Limitations.** No tactical search, no draw prediction, ratings from one site and one period, the clock only when every move has a clock time, the clock models untested outside Lichess, poor calibration of the clock-free models on games that end on time, poor calibration on another site's ratings, and less data for long games.
 - **Must not be used for.** Betting, judging a player's strength or honesty (for example as evidence of cheating), advice during a live game, or replacing a chess engine.
@@ -287,7 +336,7 @@ The game report in the "Your games" tab can also be made with SQL. `experiments/
 
 ## Tests and CI
 
-`python -m tests.run_all` runs every test script in `tests/` and prints one PASS or FAIL line for each. Every push and pull request to `main` does the same on GitHub Actions (`.github/workflows/tests.yml`): Python 3.13 on Ubuntu, `pip install -r requirements.txt` plus fsspec, then `python -m tests.run_all`. The scripts use made-up games, the public-domain Opera Game and the saved models. `test_pgn_tools.py` and `test_report_tools.py` also have a second part that reads a private PGN file; on GitHub it is missing, so they run the made-up tests, print a line saying the second part was skipped, and finish normally. Set the `PRIVATE_PGN` environment variable to point them at your own PGN file. `test_big_data_tools.py` needs fsspec, which is not in `requirements.txt`; without it the test prints a skip message. A second CI job builds the Docker image and checks that the app answers its health check.
+`python -m tests.run_all` runs every test script in `tests/` and prints one PASS or FAIL line for each. Every push and pull request to `main` does the same on GitHub Actions (`.github/workflows/tests.yml`): Python 3.13 on Ubuntu, `pip install -r requirements.txt` plus fsspec, then `python -m tests.run_all`. The scripts use made-up games, the public-domain Opera Game and the saved models. `test_pgn_tools.py` and `test_report_tools.py` also have a second part that reads a private PGN file; on GitHub it is missing, so they run the made-up tests, print a line saying the second part was skipped, and finish normally. Set the `PRIVATE_PGN` environment variable to point them at your own PGN file. `test_big_data_tools.py` needs fsspec, which is not in `requirements.txt`; without it the test prints a skip message. The tests job also installs Ubuntu's `stockfish` package, so the Stockfish parts of `test_engine_tools.py` and `test_live_engine.py` run there; without Stockfish they print a skip line. Set `STOCKFISH_PATH=none` to switch the engine off (the other page tests do this). A second CI job builds the Docker image and checks that the app answers its health check.
 
 ## Reproduce the experiments
 
@@ -322,6 +371,11 @@ python -m experiments.clock_experiments check            # the live features mus
 python -m experiments.clock_experiments select           # settings: train May, validate June
 python -m experiments.clock_experiments refit            # refit on May and June, save the clock models
 python -m experiments.clock_experiments final            # the one final test on October 2021
+python -m experiments.engine_eval_experiments build 2021-05   # analysed games with [%eval] (also 2021-06 and 2021-10)
+python -m experiments.engine_eval_experiments select          # settings: train May, validate June
+python -m experiments.engine_eval_experiments refit           # refit on May and June, save the engine models
+python -m experiments.engine_eval_experiments final           # the one final test on October 2021
+python -m experiments.engine_eval_experiments engine-check    # needs a local Stockfish (or STOCKFISH_PATH)
 ```
 
 The settings grid takes about 45 minutes on a laptop. Each script writes its results table and chart to `docs/results/`. The `refit` steps also save the "with time control" model variants, which only the experiments use; they are git-ignored. The neural network (`experiments.nn_tools`, `experiments.nn_experiments`, needs torch), calibration (`experiments.calibration_experiments`) and error analysis (`experiments.error_analysis`) scripts follow the same pattern; their docstrings list their steps.
@@ -341,8 +395,8 @@ python -m experiments.live_model_experiments   # first live models, writes their
 ## File map
 
 - **`app.py`**: the Streamlit entry point: title, one-line description and the four tabs.
-- **`chess_app/`**: the app's code. One module per tab (`pregame_page.py`, `analysis_page.py` with `personal_odds.py`, `live_game_page.py`, `results_page.py`), the tools they use (`pgn_tools.py`, `report_tools.py`, `eval_tools.py`, `calculator_tools.py`, `data_quality.py`, `inplay_tools.py`, `live_model_tools.py`, `live_explain.py`, `clock_tools.py`), shared colours (`style.py`) and file locations (`paths.py`).
-- **`experiments/`**: the scripts that train and test the models (`train_pregame_model.py`, `general_experiments.py`, `inplay_experiments.py`, `live_model_experiments.py`, `fresh_test.py`, `large_model_experiments.py`, `external_check.py`, `clock_experiments.py`, `calibration_experiments.py`, `error_analysis.py`, `nn_experiments.py`) and their helpers (`big_data_tools.py`, `nn_tools.py`, `ml_tools.py`, `games_db.py`, `sql_report.py`).
+- **`chess_app/`**: the app's code. One module per tab (`pregame_page.py`, `analysis_page.py` with `personal_odds.py`, `live_game_page.py`, `results_page.py`), the tools they use (`pgn_tools.py`, `report_tools.py`, `eval_tools.py`, `calculator_tools.py`, `data_quality.py`, `inplay_tools.py`, `live_model_tools.py`, `live_explain.py`, `clock_tools.py`, `engine_tools.py`), shared colours (`style.py`) and file locations (`paths.py`).
+- **`experiments/`**: the scripts that train and test the models (`train_pregame_model.py`, `general_experiments.py`, `inplay_experiments.py`, `live_model_experiments.py`, `fresh_test.py`, `large_model_experiments.py`, `external_check.py`, `clock_experiments.py`, `engine_eval_experiments.py`, `calibration_experiments.py`, `error_analysis.py`, `nn_experiments.py`) and their helpers (`big_data_tools.py`, `nn_tools.py`, `ml_tools.py`, `games_db.py`, `sql_report.py`).
 - **`models/`**: the saved models and their metadata (see the model card).
 - **`tests/`**: one `test_*.py` script per module, and `run_all.py`.
 - **`docs/`**: this page, `sql_examples.md`, and `results/` with every results table and chart.

@@ -4,6 +4,12 @@ Checks for live_explain, on the public-domain Opera Game and made-up input.
 Run it with:  python -m tests.test_live_explain
 """
 
+import os
+
+# The engine evaluation is tested in test_live_engine.py; here it is off,
+# whatever is installed.
+os.environ["STOCKFISH_PATH"] = "none"
+
 import json
 
 import chess

@@ -5,6 +5,12 @@ Opera Game only (no real game files, no real names).
 Run it with:  python -m tests.test_live_game_page
 """
 
+import os
+
+# The engine evaluation is tested in test_live_engine.py; here it is off,
+# whatever is installed.
+os.environ["STOCKFISH_PATH"] = "none"
+
 import numpy as np
 import pandas as pd
 from streamlit.testing.v1 import AppTest

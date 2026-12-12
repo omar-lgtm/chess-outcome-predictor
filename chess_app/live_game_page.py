@@ -14,6 +14,13 @@ ignored and never shown or cached.
 Clock times: if every half-move has a [%clk] comment and the TimeControl
 header gives a readable base time, the clock models are used (decided once
 per game). Otherwise the clock-free models are used, with a one-line reason.
+
+Engine evaluation: if the game carries Lichess [%eval] comments on (almost)
+every move, those are used; otherwise, if a Stockfish binary is installed
+(packages.txt installs one on Streamlit Community Cloud), Stockfish looks at
+each position for engine_tools.THINK_TIME seconds. With an evaluation, the
+engine models are used (they take the place of the clock models); without
+one, the page works as before.
 """
 
 import hashlib
@@ -29,13 +36,20 @@ import pandas as pd
 import streamlit as st
 
 from chess_app.clock_tools import clock_features, has_clocks, parse_clocks
+from chess_app.engine_tools import (
+    THINK_TIME, eval_features, find_stockfish, has_evals, parse_evals, stockfish_evals, stockfish_version,
+)
 from chess_app.inplay_tools import position_features
-from chess_app.live_explain import explain_ply, load_clock_baselines
-from chess_app.live_model_tools import APP_MODELS, load_bundle, predict_curve
+from chess_app.live_explain import explain_ply, load_clock_baselines, load_engine_baselines
+from chess_app.live_model_tools import APP_MODELS, MODEL_FILES, load_bundle, predict_curve
+from chess_app.paths import MODELS_DIR
 from chess_app.style import RESULT_COLOURS
 
 MAX_BYTES = 100 * 1024   # 100 KB of pasted text
 MAX_PLIES = 300
+# A game's own [%eval] comments are used when at least this share of its
+# half-moves has one (the last move of a mate often has none).
+MIN_EVAL_COVERAGE = 0.9
 MIN_RATING, MAX_RATING = 100, 3500
 
 TEXT_KEY = "live_game_text"
@@ -182,6 +196,32 @@ def game_clocks(text, n_plies):
     return out
 
 
+def game_evals(text, n_plies):
+    """
+    The game's own engine evaluations, if it has them. Returns a dict: use
+    (True or False), pawns and mates (one value per half-move, from
+    engine_tools.parse_evals exactly as in training). They are used when the
+    count matches the moves and at least MIN_EVAL_COVERAGE of the half-moves
+    carry an evaluation.
+    """
+    out = {"use": False, "pawns": None, "mates": None}
+    movetext = HEADER_LINE_RE.sub(" ", text)
+    if not has_evals(movetext):
+        return out
+    pawns, mates = parse_evals(movetext)
+    if len(pawns) != n_plies:
+        return out
+    if (~np.isnan(pawns) | ~np.isnan(mates)).mean() < MIN_EVAL_COVERAGE:
+        return out
+    out.update(use=True, pawns=pawns, mates=mates)
+    return out
+
+
+def engine_models_saved():
+    """True if both engine model files are in models/."""
+    return all((MODELS_DIR / name).is_file() for name in MODEL_FILES["engine"])
+
+
 def move_label(ply, san):
     """'14. Qb3' for a white move, '14... Qe7' for a black move."""
     number = (ply + 1) // 2
@@ -228,10 +268,33 @@ def get_clock_bundle():
     return load_bundle(models="clock")
 
 
+@st.cache_resource(show_spinner="Loading the engine models...")
+def get_engine_bundle():
+    return load_bundle(models="engine")
+
+
+@st.cache_resource(show_spinner=False)
+def get_stockfish():
+    """(path, name) of the local Stockfish, or (None, None). Looked up once."""
+    path = find_stockfish()
+    return path, (stockfish_version(path) if path else None)
+
+
+# Keyed only on the moves (as UCI text) and the think time.
+@st.cache_data(show_spinner=False)
+def cached_stockfish_evals(uci_moves, think_time):
+    moves = [chess.Move.from_uci(m) for m in uci_moves.split()]
+    pawns, mates = stockfish_evals(moves, think_time=think_time, path=get_stockfish()[0])
+    return tuple(pawns), tuple(mates)
+
+
 # Keyed only on the SAN moves and the numbers, never on the pasted text.
 @st.cache_data(show_spinner="Working out the win probabilities...")
 def cached_curve(moves_text, white_rating, black_rating, clocks=None, base_seconds=None,
-                 increment_seconds=None):
+                 increment_seconds=None, pawns=None, mates=None):
+    if pawns is not None:
+        return predict_curve(moves_text, white_rating, black_rating, bundle=get_engine_bundle(),
+                             eval_info={"pawns": list(pawns), "mates": list(mates)})
     if clocks is None:
         return predict_curve(moves_text, white_rating, black_rating, bundle=get_bundle())
     return predict_curve(moves_text, white_rating, black_rating, bundle=get_clock_bundle(),
@@ -318,6 +381,40 @@ def curve_chart(curve, selected_ply):
     return alt.layer(*layers).properties(height=280), description
 
 
+def choose_engine(text, game, tag):
+    """
+    Decide whether this game gets an engine evaluation, show the checkbox,
+    and run Stockfish if needed. Returns a dict: use, pawns, mates, source
+    (words for the info line) and note (a caption, or "").
+    """
+    out = {"use": False, "pawns": None, "mates": None, "source": "", "note": ""}
+    if not engine_models_saved():
+        return out
+    own = game_evals(text, len(game["san"]))
+    path, name = get_stockfish()
+    if not own["use"] and path is None:
+        out["note"] = ("No engine evaluation: the game has no Lichess analysis comments and "
+                       "Stockfish is not installed here, so the model without an engine is used.")
+        return out
+    if not st.checkbox("Use the engine evaluation", value=True, key=f"live_use_engine_{tag}"):
+        out["note"] = "The engine evaluation is switched off."
+        return out
+    if own["use"]:
+        out.update(use=True, pawns=own["pawns"], mates=own["mates"],
+                   source="the Lichess engine evaluation in the game's comments")
+        return out
+    n = len(game["moves"])
+    with st.spinner(f"Stockfish is looking at each position (about {max(1, round(n * THINK_TIME * 1.3))} s)..."):
+        try:
+            pawns, mates = cached_stockfish_evals(" ".join(m.uci() for m in game["moves"]), THINK_TIME)
+        except Exception as problem:      # the engine is a separate program: never break the page
+            out["note"] = f"Stockfish could not be run ({type(problem).__name__}), so the model without an engine is used."
+            return out
+    out.update(use=True, pawns=np.array(pawns, dtype=float), mates=np.array(mates, dtype=float),
+               source=f"a quick {name or 'Stockfish'} evaluation of each position ({THINK_TIME:g} s each)")
+    return out
+
+
 def render():
     """Draw the whole "Move by move" tab."""
     st.header("Move by move")
@@ -331,8 +428,9 @@ def render():
     st.caption(
         "This game ends with a famous queen sacrifice and a mating attack. The "
         "model only sees material and simple position features, so it can "
-        "underrate White in the middle of the attack. That is a real limit of "
-        "this model: it does not search for tactics the way a chess engine does."
+        "underrate White in the middle of the attack, because it does not search "
+        "for tactics. With the engine evaluation on (when Stockfish is available), "
+        "the engine model sees the attack coming."
     )
     st.button("Example with clock times (made-up clock times)", on_click=load_clock_example,
               key="live_load_clock_example")
@@ -369,9 +467,15 @@ def render():
         value=game["black_rating"], key=f"live_black_{tag}", disabled=not use_ratings,
     )
     clock = game_clocks(text, len(game["san"]))
+    engine = choose_engine(text, game, tag)
+    if engine["use"]:
+        clock["use"] = False      # the engine models take the place of the clock models
     if use_ratings and white_rating is not None and black_rating is not None:
         ratings = (int(white_rating), int(black_rating))
-        if clock["use"]:
+        if engine["use"]:
+            st.info("Using the engine model: the position, the two ratings "
+                    f"(White {ratings[0]}, Black {ratings[1]}) and {engine['source']}.")
+        elif clock["use"]:
             st.info("Using the clock model: the position, the two ratings "
                     f"(White {ratings[0]}, Black {ratings[1]}) and the time left on each clock.")
         else:
@@ -380,22 +484,30 @@ def render():
     else:
         ratings = (None, None)
         reason = "a rating is missing" if use_ratings else "ratings are switched off"
-        if clock["use"]:
+        if engine["use"]:
+            st.info(f"Using the position-only engine model, because {reason}. It looks at the "
+                    f"board and {engine['source']}.")
+        elif clock["use"]:
             st.info(f"Using the position-only clock model, because {reason}. It looks at the "
                     "board and the time left on each clock.")
         else:
             st.info(f"Using the position-only model, because {reason}. It looks at the board only.")
-    if not clock["use"]:
+    if engine["note"]:
+        st.caption(engine["note"])
+    if not clock["use"] and not engine["use"]:
         st.caption(clock["reason"])
 
     # --- The curve ------------------------------------------------------------
     try:
-        if clock["use"]:
+        if engine["use"]:
+            curve = cached_curve(" ".join(game["san"]), *ratings,
+                                 pawns=tuple(engine["pawns"]), mates=tuple(engine["mates"]))
+        elif clock["use"]:
             curve = cached_curve(" ".join(game["san"]), *ratings, tuple(clock["clocks"]),
                                  clock["base_seconds"], clock["increment_seconds"])
         else:
             curve = cached_curve(" ".join(game["san"]), *ratings)
-    except (RuntimeError, OSError) as problem:
+    except (RuntimeError, OSError, EOFError) as problem:
         st.error(f"The live-game models could not be loaded. {problem}")
         return
     except ValueError as problem:
@@ -447,7 +559,11 @@ def render():
         # in turn (see live_explain.py). Not shown after ply 120.
         features = {"ply": selected, **position_features(
             board, white_rating=ratings[0], black_rating=ratings[1])}
-        if clock["use"]:
+        if engine["use"]:
+            features.update(eval_features(engine["pawns"][selected - 1], engine["mates"][selected - 1]))
+            leaning = explain_ply(get_engine_bundle(), features, use_ratings=ratings[0] is not None,
+                                  baselines=load_engine_baselines())
+        elif clock["use"]:
             features.update(clock_features(clock["clocks"], selected, clock["base_seconds"],
                                            clock["increment_seconds"]))
             leaning = explain_ply(get_clock_bundle(), features, use_ratings=ratings[0] is not None,
@@ -460,8 +576,18 @@ def render():
                 f"- {label}: +{round(abs(change))} point{'' if round(abs(change)) == 1 else 's'} "
                 f"for {'White' if change >= 0 else 'Black'}"
                 for label, change in leaning))
-            st.caption("This shows what the model leaned on in this position. It is not an "
-                       "engine evaluation and the parts do not add up exactly.")
+            if engine["use"]:
+                st.caption("This shows what the model leaned on in this position, including "
+                           "the engine evaluation. The parts do not add up exactly.")
+            else:
+                st.caption("This shows what the model leaned on in this position. It is not an "
+                           "engine evaluation and the parts do not add up exactly.")
+        if engine["use"] and not np.isnan(engine["mates"][selected - 1]):
+            mate = int(engine["mates"][selected - 1])
+            st.caption(f"Engine: {'White' if mate > 0 else 'Black'} mates in {abs(mate)}.")
+        elif engine["use"] and not np.isnan(engine["pawns"][selected - 1]):
+            st.caption(f"Engine evaluation: {engine['pawns'][selected - 1]:+.2f} "
+                       "(pawns, from White's point of view).")
 
     # st.image accepts an SVG string in this Streamlit version.
     st.image(chess.svg.board(board, lastmove=last_move, size=380), width=380,
@@ -485,7 +611,8 @@ def render():
         st.markdown(
             "- These are estimates from simple position features (material, "
             "pieces under attack, mobility, pawn structure and king safety). "
-            "This is not a chess engine.\n"
+            "On their own these features miss tactics, so when an engine evaluation "
+            "is available the page adds it (see below).\n"
             "- The model learned from about 100,000 rated Lichess games from 2021, "
             "mostly bullet and blitz.\n"
             "- When it says 70%, about 70% of similar positions in held-out test "
@@ -504,6 +631,15 @@ def render():
             "trained on the same Lichess games with their clocks. Clock times help "
             "mostly in games decided on time. Without clock times, the page uses the "
             "model without them.\n"
+            "- Engine evaluation: if the game has Lichess analysis comments "
+            "([%eval]) on its moves, the page uses them; otherwise, if Stockfish is "
+            "installed where the app runs, Stockfish looks at each position for a "
+            f"moment ({THINK_TIME:g} s). The engine model learned from about 40,000 "
+            "analysed Lichess games from 2021 and uses the evaluation alongside the "
+            "other features, so it is far less fooled by sacrifices and threats. A "
+            "quick Stockfish evaluation is shallower than Lichess's analysis, so "
+            "estimates from it are a little rougher. With an engine evaluation the "
+            "clock is not used.\n"
             "- Nothing you paste is stored or shown to anyone else, and player "
             "names in a pasted PGN are ignored."
         )

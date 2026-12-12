@@ -24,6 +24,9 @@ BASELINES_FILE = MODELS_DIR / "live_model_baselines.json"
 # Medians of the clock features (May and June 2021 training positions), for
 # the clock models only.
 CLOCK_BASELINES_FILE = MODELS_DIR / "live_model_baselines_clock.json"
+# Medians of the engine features (analysed May and June 2021 training
+# positions), for the engine models only.
+ENGINE_BASELINES_FILE = MODELS_DIR / "live_model_baselines_engine.json"
 
 # Each group: a plain label and a pattern for the feature names it holds.
 GROUPS = [
@@ -47,6 +50,11 @@ CLOCK_GROUPS = [
                           r"black_spent_last|black_spent_before_last)$"),
 ]
 
+# The engine evaluation (both features together). Only the engine models have it.
+ENGINE_GROUPS = [
+    ("Engine evaluation", r"^engine_(eval|mate)$"),
+]
+
 
 # Groups that are computed but never reported. Setting the move number and
 # side to move to "typical" values is a crude comparison (side to move is
@@ -64,10 +72,15 @@ def load_clock_baselines():
     return {**load_baselines(), **load_baselines(CLOCK_BASELINES_FILE)}
 
 
+def load_engine_baselines():
+    """The medians for the engine models: every live feature plus the engine features."""
+    return {**load_baselines(), **load_baselines(ENGINE_BASELINES_FILE)}
+
+
 def feature_groups(feature_names):
     """{label: [feature names]} for the groups present in feature_names."""
     groups = {}
-    for label, pattern in GROUPS + CLOCK_GROUPS:
+    for label, pattern in GROUPS + CLOCK_GROUPS + ENGINE_GROUPS:
         members = [name for name in feature_names if re.search(pattern, name)]
         if members:
             groups[label] = members

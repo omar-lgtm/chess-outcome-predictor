@@ -123,7 +123,7 @@ def _game_hash(row):
     return hashlib.sha1(key.encode("utf-8")).digest()
 
 
-def sample_games(month, n_games, seed, per_group=250, shards=None, fs=None, max_bytes=None):
+def sample_games(month, n_games, seed, per_group=250, shards=None, fs=None, max_bytes=None, keep=None):
     """
     A random sample of n_games games from one month.
 
@@ -131,7 +131,9 @@ def sample_games(month, n_games, seed, per_group=250, shards=None, fs=None, max_
     them; from each row group a random subset of per_group games is taken,
     filtered and de-duplicated, until n_games are kept. Only COLUMNS are
     read. shards and fs can be given (tests use local files); max_bytes
-    stops the run with an error if the download counter passes it.
+    stops the run with an error if the download counter passes it. keep,
+    if given, is a test on the move text: only games it accepts are kept
+    (engine_eval_experiments.py keeps games with [%eval] comments).
 
     Returns one row per game: game_idx (0..n-1), month, white_rating,
     black_rating, result, time_group, ends_on_time, base_minutes,
@@ -146,7 +148,7 @@ def sample_games(month, n_games, seed, per_group=250, shards=None, fs=None, max_
     order = list(rng.permutation(len(shards)))
     try:
         _sample_loop(fs, shards, rng, n_games, per_group, max_bytes,
-                     opened, handles, used, seen, kept, order)
+                     opened, handles, used, seen, kept, order, keep)
     finally:
         for handle in handles:
             handle.close()
@@ -155,7 +157,7 @@ def sample_games(month, n_games, seed, per_group=250, shards=None, fs=None, max_
 
 
 def _sample_loop(fs, shards, rng, n_games, per_group, max_bytes,
-                 opened, handles, used, seen, kept, order):
+                 opened, handles, used, seen, kept, order, keep=None):
     """The sampling loop of sample_games (kept is filled in place)."""
     total = 0
     while total < n_games:
@@ -175,6 +177,8 @@ def _sample_loop(fs, shards, rng, n_games, per_group, max_bytes,
         used.add((shard, group))
         rows = reader.read_row_group(group, columns=COLUMNS).to_pandas()
         rows = rows.iloc[rng.permutation(len(rows))[:per_group]]
+        if keep is not None:
+            rows = rows[rows["movetext"].map(keep).astype(bool)]
         rows = _filter(rows)
         for row in rows.itertuples(index=False):
             key = _game_hash(row)
