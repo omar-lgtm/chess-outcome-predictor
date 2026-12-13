@@ -25,6 +25,7 @@ one, the page works as before.
 
 import hashlib
 import io
+import os
 import re
 
 import altair as alt
@@ -273,9 +274,15 @@ def get_engine_bundle():
     return load_bundle(models="engine")
 
 
-@st.cache_resource(show_spinner=False)
 def get_stockfish():
-    """(path, name) of the local Stockfish, or (None, None). Looked up once."""
+    """(path, name) of the local Stockfish, or (None, None). Looked up once per STOCKFISH_PATH setting."""
+    return lookup_stockfish(os.environ.get("STOCKFISH_PATH"))
+
+
+# Keyed on the STOCKFISH_PATH setting, so changing it (as the tests do) is not
+# hidden by an earlier lookup.
+@st.cache_resource(show_spinner=False)
+def lookup_stockfish(setting):
     path = find_stockfish()
     return path, (stockfish_version(path) if path else None)
 

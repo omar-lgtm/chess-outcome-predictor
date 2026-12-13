@@ -265,7 +265,16 @@ The gain grows with the game: in log loss it is −0.050 at plies 5 to 20 and �
 
 **Caveats.**
 
-- **Quick Stockfish is not Lichess's analysis.** The training evaluations came from Lichess's server analysis in 2021 (Stockfish 12 to 14, deeper search). The app's 0.05-second evaluation is shallower, and newer Stockfish versions (15.1 and later) rescale their evaluations so that +1.00 means about a 50% win chance, which is not the 2021 scale. `python -m experiments.engine_eval_experiments engine-check` scores the engine model on 300 October games with a local Stockfish at 0.02, 0.05 and 0.1 seconds per position against the Lichess evaluations, to measure this. *It has not been run yet: it needs a local Stockfish.*
+- **Quick Stockfish is not Lichess's analysis.** The training evaluations came from Lichess's server analysis in 2021 (Stockfish 12 to 14, deeper search). The app's 0.05-second evaluation is shallower, and newer Stockfish versions (15.1 and later) rescale their evaluations so that +1.00 means about a 50% win chance, which is not the 2021 scale. `python -m experiments.engine_eval_experiments engine-check` scores the engine model on 300 October games with a local Stockfish at 0.02, 0.05 and 0.1 seconds per position against the Lichess evaluations, to measure this. With Stockfish 19 on Windows (results in `docs/results/engine_check_results.csv`), little is lost:
+
+  | Evaluation source | Eval + ratings | Eval + position only | Correlation with Lichess eval | Mean difference |
+  |---|---|---|---|---|
+  | Lichess `[%eval]` (training source) | 0.6885 | 0.7159 | — | — |
+  | Stockfish 19, 0.02 s | 0.6943 | 0.7212 | 0.984 | 0.71 pawns |
+  | **Stockfish 19, 0.05 s (the app)** | **0.6920** | **0.7186** | 0.990 | 0.58 pawns |
+  | Stockfish 19, 0.1 s | 0.6914 | 0.7178 | 0.992 | 0.52 pawns |
+
+  Log loss on the same 3,848 positions; the current model without an engine scores 0.7772 there. The app's 0.05 s gives up 0.0035 of the 0.089 gain, and doubling it to 0.1 s wins back only 0.0006, so the app keeps 0.05 s. In the Opera Game with a 0.05 s evaluation, the engine model gives White 0.90 after 16.Qb8+ (the model without an engine: 0.49).
 - **Analysed games only.** The engine models were trained and tested on games someone chose to analyse. They are 50% blitz, 28% rapid and 20% bullet, with 3% draws.
 - **One test month, one site**, as for the other live models.
 
