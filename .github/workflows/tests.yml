@@ -28,6 +28,11 @@ jobs:
           pip install -r requirements.txt
           pip install fsspec
 
+      # The same Debian/Ubuntu package that packages.txt installs on Streamlit
+      # Community Cloud, so the engine tests run against a real Stockfish.
+      - name: Install Stockfish
+        run: sudo apt-get update && sudo apt-get install -y stockfish
+
       # Runs every tests/test_*.py script and prints one PASS or FAIL line each.
       - name: Run all tests
         run: python -m tests.run_all

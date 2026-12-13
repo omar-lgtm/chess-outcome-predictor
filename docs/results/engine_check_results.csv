@@ -1,0 +1,16 @@
+engine,think_time,model,n_positions,log_loss,brier,accuracy,ece,eval_correlation,eval_mean_abs_diff,seconds_per_position,slice,p_white,material_balance,engine_eval
+Lichess [%eval] (training source),,"current app model, with ratings",3848.0,0.7772,0.4869,0.613,0.0339,,,,,,,
+Lichess [%eval] (training source),,eval + ratings,3848.0,0.6885,0.4283,0.6572,0.0219,,,,,,,
+Lichess [%eval] (training source),,eval + position only,3848.0,0.7159,0.4445,0.6385,0.0165,,,,,,,
+Stockfish 19,0.02,eval + ratings,3848.0,0.6943,0.4313,0.6557,0.0287,0.9838,0.7085,0.2269,,,,
+Stockfish 19,0.02,eval + position only,3848.0,0.7212,0.4474,0.6398,0.0202,0.9838,0.7085,0.2269,,,,
+Stockfish 19,0.05,eval + ratings,3848.0,0.692,0.4302,0.6567,0.0305,0.9896,0.5755,0.3206,,,,
+Stockfish 19,0.05,eval + position only,3848.0,0.7186,0.4459,0.6388,0.0187,0.9896,0.5755,0.3206,,,,
+Stockfish 19,0.1,eval + ratings,3848.0,0.6914,0.4299,0.6523,0.0279,0.9916,0.5228,0.569,,,,
+Stockfish 19,0.1,eval + position only,3848.0,0.7178,0.4454,0.6359,0.0168,0.9916,0.5228,0.569,,,,
+Stockfish 19,0.05,"current app model, position only",,,,,,,,,Opera Game after 10.Nxb5 (knight sacrifice),0.5641,1.0,4.55
+Stockfish 19,0.05,"current app model, position only",,,,,,,,,Opera Game after 13.Rxd7 (exchange sacrifice),0.7231,2.0,8.08
+Stockfish 19,0.05,"current app model, position only",,,,,,,,,Opera Game after 16.Qb8+ (queen sacrifice),0.4861,-1.0,10.0
+Stockfish 19,0.05,eval + position only,,,,,,,,,Opera Game after 10.Nxb5 (knight sacrifice),0.6934,1.0,4.55
+Stockfish 19,0.05,eval + position only,,,,,,,,,Opera Game after 13.Rxd7 (exchange sacrifice),0.7912,2.0,8.08
+Stockfish 19,0.05,eval + position only,,,,,,,,,Opera Game after 16.Qb8+ (queen sacrifice),0.8952,-1.0,10.0

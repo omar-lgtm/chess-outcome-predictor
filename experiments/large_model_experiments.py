@@ -73,7 +73,7 @@ RUY_LOPEZ = "1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7"
 
 def variants():
     """The feature columns of each variant, from the shipped models' metadata."""
-    meta = json.loads(MODELS_DIR / "live_model_meta.json".read_text(encoding="utf-8"))
+    meta = json.loads((MODELS_DIR / "live_model_meta.json").read_text(encoding="utf-8"))
     out = {"with_ratings": list(meta["features_with_ratings"]),
            "with_time": list(meta["features_with_ratings"]) + TIME_COLUMNS,
            "position_only": list(meta["features_position_only"])}

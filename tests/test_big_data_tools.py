@@ -128,3 +128,19 @@ text = sample.to_string() + build_rows(sample.head(3)).to_string()
 assert "Zebedee" not in text and "Quentin" not in text and "example.org" not in text
 assert EXTRA_COLUMNS == ["game_idx", "month", "time_group", "ends_on_time", "board_fen"]
 print("Test 4 passed: no name, id or URL columns, and no names in the output")
+
+# Test 5: keep= filters on the move text before sampling (engine_eval_experiments
+# keeps games with [%eval] comments). In the fake file only the Opera Game rows
+# carry them once the drawn game's comments are removed.
+with tempfile.TemporaryDirectory() as folder:
+    path = Path(folder) / "fake.parquet"
+    rows = fake_rows()
+    for row in rows:
+        if row["movetext"] and row["movetext"].endswith("1/2-1/2"):
+            row["movetext"] = strip_comments(row["movetext"])     # no [%eval] left
+    pq.write_table(pa.Table.from_pylist(rows), path, row_group_size=10)
+    kept = sample_games("2021-05", 10, seed=3, per_group=10, shards=[str(path)], fs=LocalFileSystem(),
+                        keep=lambda text: "[%eval" in text)
+    assert len(kept) == 10 and kept["movetext"].str.contains("[%eval", regex=False).all()
+    assert (kept["result"] == "1-0").all()
+print("Test 5 passed: keep= keeps only the games whose move text passes the test")

@@ -1,0 +1,13 @@
+{
+  "note": "Median of each engine feature over the training positions (analysed Lichess games, May and June 2021, plies 5 to 120), used as typical values for the engine group of the explanation. Missing evaluations are skipped. No ids or names.",
+  "source_rows": 487840,
+  "source_games": 39993,
+  "feature_order": [
+    "engine_eval",
+    "engine_mate"
+  ],
+  "medians": {
+    "engine_eval": 0.13,
+    "engine_mate": 0.0
+  }
+}

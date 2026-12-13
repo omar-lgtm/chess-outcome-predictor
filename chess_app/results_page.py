@@ -23,6 +23,7 @@ SECTIONS = {
     "october": "Larger models on a final month, October 2021",
     "network": "Neural network comparison, October 2021",
     "clock": "Clock times",
+    "engine": "Engine evaluation",
     "chesscom": "One player's Chess.com games",
 }
 
@@ -56,6 +57,17 @@ CLOCK_NAMES = {
     "(b) position only + clock": "Position only plus clock (in the app for games with clocks)",
     "(c) ratings + clock + time group": "With ratings plus clock plus time group",
 }
+
+ENGINE_NAMES = {
+    "current app model, with ratings": "Large, with ratings (no engine)",
+    "current app model, position only": "Large, position only (no engine)",
+    "control: with ratings, retrained on analysed games (no eval)": "With ratings, retrained on analysed games (no engine)",
+    "eval + ratings": "With ratings plus engine (in the app with an engine)",
+    "eval + position only": "Position only plus engine (in the app with an engine)",
+    "eval small (eval, ratings, ply)": "Engine, ratings and ply only",
+    "eval + ratings + clock": "With ratings, engine and clock (not in the app)",
+}
+OPPOSITE = "material and engine point opposite ways"
 
 # The caveats list from the README ("Caveats for these tests").
 CAVEATS = [
@@ -202,6 +214,29 @@ def render():
     if df is not None:
         show_table(overall_table(df, "final test 2021-10", CLOCK_NAMES))
         show_image("clock_curve.png", "Log loss by ply on October 2021, with and without clock features")
+
+    st.subheader(SECTIONS["engine"])
+    st.write("The live models only see material and simple position features, so they miss tactics. "
+             "These models also see Stockfish's evaluation of each position, learned from about "
+             "40,000 Lichess games from May and June 2021 that had been analysed on Lichess, and "
+             "were scored once on 10,000 analysed games from October 2021. Analysed games are not a "
+             "random sample, so every model here, including the ones without an engine, is scored "
+             "on the same analysed games.")
+    df = read_results("engine_results.csv")
+    if df is not None:
+        show_table(overall_table(df, "final test 2021-10", ENGINE_NAMES))
+        rows = df[(df["slice_type"] == "material vs engine") & (df["slice"] == OPPOSITE)]
+        names = {"current app model, with ratings": "the large model with ratings",
+                 "eval + ratings": "the engine model with ratings"}
+        rows = rows[rows["model"].isin(names)].set_index("model")
+        if len(rows) == 2:
+            old, new = rows.loc["current app model, with ratings"], rows.loc["eval + ratings"]
+            st.write(f"The gain is largest where material misleads. In the {int(new['n_positions']):,} "
+                     "positions where material and the engine point opposite ways (for example "
+                     f"after a sacrifice), {names['current app model, with ratings']} picks the "
+                     f"winner {old['accuracy']:.0%} of the time and "
+                     f"{names['eval + ratings']} {new['accuracy']:.0%}.")
+        show_image("engine_curve.png", "Log loss by ply on October 2021, with and without the engine evaluation")
 
     st.subheader(SECTIONS["chesscom"])
     st.write("This is one player's games, all as White. It is not a general result for Chess.com.")

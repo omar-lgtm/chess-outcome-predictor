@@ -36,10 +36,17 @@ LARGE_POSITION_ONLY_FILE = "live_model_large_position_only.joblib"
 # a clock time on every half-move and a readable TimeControl header.
 CLOCK_WITH_RATINGS_FILE = "live_model_clock_with_ratings.joblib"
 CLOCK_POSITION_ONLY_FILE = "live_model_clock_position_only.joblib"
+# The engine models (about 40,000 analysed Lichess games from May and June
+# 2021, plus the engine evaluation of engine_tools, made by
+# engine_eval_experiments.py). The app uses them when it has an evaluation
+# for each move: from the game's own [%eval] comments or a local Stockfish.
+ENGINE_WITH_RATINGS_FILE = "live_model_engine_with_ratings.joblib"
+ENGINE_POSITION_ONLY_FILE = "live_model_engine_position_only.joblib"
 MODEL_FILES = {
     "baseline": (WITH_RATINGS_FILE, POSITION_ONLY_FILE),
     "large": (LARGE_WITH_RATINGS_FILE, LARGE_POSITION_ONLY_FILE),
     "clock": (CLOCK_WITH_RATINGS_FILE, CLOCK_POSITION_ONLY_FILE),
+    "engine": (ENGINE_WITH_RATINGS_FILE, ENGINE_POSITION_ONLY_FILE),
 }
 APP_MODELS = "large"       # the set the app loads
 META_FILE = "live_model_meta.json"
@@ -116,10 +123,13 @@ def load_bundle(path_prefix=MODELS_DIR, models="baseline"):
     Load both saved models of one set and the metadata. models is
     "baseline" (the first live models, the default, so the experiment
     scripts keep scoring them), "large" (the models the app uses, see
-    APP_MODELS) or "clock" (the app's models for games with clock times).
+    APP_MODELS), "clock" (the app's models for games with clock times) or
+    "engine" (the app's models when an engine evaluation is available).
     All sets use the same labels and share one metadata file. The clock
-    models use the stored features followed by clock_tools.CLOCK_FEATURES;
-    their bundle's meta copy lists those longer feature lists.
+    models use the stored features followed by clock_tools.CLOCK_FEATURES,
+    the engine models the stored features followed by
+    engine_tools.EVAL_FEATURES; their bundle's meta copy lists those longer
+    feature lists.
 
     Raises an error if the scikit-learn version recorded when the models
     were saved differs from the installed one, because pickled models may
@@ -135,6 +145,11 @@ def load_bundle(path_prefix=MODELS_DIR, models="baseline"):
         meta = {**meta,
                 "features_with_ratings": list(meta["features_with_ratings"]) + CLOCK_FEATURES,
                 "features_position_only": list(meta["features_position_only"]) + CLOCK_FEATURES}
+    elif models == "engine":
+        from chess_app.engine_tools import EVAL_FEATURES   # imported here: engine_tools imports this module
+        meta = {**meta,
+                "features_with_ratings": list(meta["features_with_ratings"]) + EVAL_FEATURES,
+                "features_position_only": list(meta["features_position_only"]) + EVAL_FEATURES}
     if meta["sklearn_version"] != sklearn.__version__:
         raise RuntimeError(
             f"The live models were saved with scikit-learn {meta['sklearn_version']}, "
@@ -168,7 +183,7 @@ def terminal_result(board):
 
 
 def predict_curve(moves_text, white_rating=None, black_rating=None, bundle=None, max_ply=None,
-                  clock_info=None):
+                  clock_info=None, eval_info=None):
     """
     Win probabilities after every ply of one game, from 0 (the start
     position) to the last ply (or max_ply). Returns a DataFrame with ply,
@@ -185,6 +200,13 @@ def predict_curve(moves_text, white_rating=None, black_rating=None, bundle=None,
     "increment_seconds" (from the TimeControl header). The clock features at
     each ply are clock_tools.clock_features, exactly as in training (missing
     values stay NaN). The clock-free models take no time-control input.
+
+    Engine models (a bundle from load_bundle(models="engine")): eval_info
+    is a dict with "pawns" and "mates", one value per half-move (index 0 is
+    ply 1), as engine_tools.parse_evals or engine_tools.stockfish_evals give
+    them. The features at each ply are engine_tools.eval_features of the
+    evaluation after that move, exactly as in training; the start position
+    (ply 0) and missing evaluations stay NaN.
 
     Finished positions: where the board is checkmate, stalemate or
     insufficient material, the model's numbers are replaced by the real
@@ -231,6 +253,13 @@ def predict_curve(moves_text, white_rating=None, black_rating=None, bundle=None,
         for row in rows:
             row.update(clock_features(clock_info["clocks"], row["ply"], clock_info["base_seconds"],
                                       clock_info["increment_seconds"]))
+    if eval_info is not None:
+        from chess_app.engine_tools import eval_features
+        pawns, mates = list(eval_info["pawns"]), list(eval_info["mates"])
+        for row in rows:
+            ply = row["ply"]
+            row.update(eval_features(pawns[ply - 1], mates[ply - 1]) if 1 <= ply <= len(pawns)
+                       else eval_features(None))
     table = pd.DataFrame(rows).astype(float)
     X = ordered_features(table, feature_names, model)
     proba = model.predict_proba(X)

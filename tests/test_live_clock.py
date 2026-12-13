@@ -5,6 +5,12 @@ made-up clock times only (no real games, no real names).
 Run it with:  python -m tests.test_live_clock
 """
 
+import os
+
+# The engine evaluation is tested in test_live_engine.py; here it is off,
+# whatever is installed.
+os.environ["STOCKFISH_PATH"] = "none"
+
 from streamlit.testing.v1 import AppTest
 
 from chess_app.clock_tools import parse_clocks
