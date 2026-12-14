@@ -42,11 +42,18 @@ CLOCK_POSITION_ONLY_FILE = "live_model_clock_position_only.joblib"
 # for each move: from the game's own [%eval] comments or a local Stockfish.
 ENGINE_WITH_RATINGS_FILE = "live_model_engine_with_ratings.joblib"
 ENGINE_POSITION_ONLY_FILE = "live_model_engine_position_only.joblib"
+# The engine-and-clock model (the same analysed games, with the ratings, the
+# clock features and the engine evaluation, made by engine_eval_experiments.py).
+# There is only a with-ratings model: the app uses it when it has an engine
+# evaluation, a clock time on every half-move and both ratings, and the
+# position-only engine model otherwise.
+ENGINE_CLOCK_WITH_RATINGS_FILE = "live_model_engine_clock_with_ratings.joblib"
 MODEL_FILES = {
     "baseline": (WITH_RATINGS_FILE, POSITION_ONLY_FILE),
     "large": (LARGE_WITH_RATINGS_FILE, LARGE_POSITION_ONLY_FILE),
     "clock": (CLOCK_WITH_RATINGS_FILE, CLOCK_POSITION_ONLY_FILE),
     "engine": (ENGINE_WITH_RATINGS_FILE, ENGINE_POSITION_ONLY_FILE),
+    "engine_clock": (ENGINE_CLOCK_WITH_RATINGS_FILE, None),   # no position-only model
 }
 APP_MODELS = "large"       # the set the app loads
 META_FILE = "live_model_meta.json"
@@ -123,13 +130,17 @@ def load_bundle(path_prefix=MODELS_DIR, models="baseline"):
     Load both saved models of one set and the metadata. models is
     "baseline" (the first live models, the default, so the experiment
     scripts keep scoring them), "large" (the models the app uses, see
-    APP_MODELS), "clock" (the app's models for games with clock times) or
-    "engine" (the app's models when an engine evaluation is available).
+    APP_MODELS), "clock" (the app's models for games with clock times),
+    "engine" (the app's models when an engine evaluation is available) or
+    "engine_clock" (the app's model when it has an engine evaluation, clock
+    times and both ratings; its bundle's "position_only" is None).
     All sets use the same labels and share one metadata file. The clock
     models use the stored features followed by clock_tools.CLOCK_FEATURES,
     the engine models the stored features followed by
-    engine_tools.EVAL_FEATURES; their bundle's meta copy lists those longer
-    feature lists.
+    engine_tools.EVAL_FEATURES, and the engine-and-clock model the stored
+    with-ratings features, then CLOCK_FEATURES, then EVAL_FEATURES (the order
+    it was trained in); their bundle's meta copy lists those longer feature
+    lists.
 
     Raises an error if the scikit-learn version recorded when the models
     were saved differs from the installed one, because pickled models may
@@ -150,6 +161,12 @@ def load_bundle(path_prefix=MODELS_DIR, models="baseline"):
         meta = {**meta,
                 "features_with_ratings": list(meta["features_with_ratings"]) + EVAL_FEATURES,
                 "features_position_only": list(meta["features_position_only"]) + EVAL_FEATURES}
+    elif models == "engine_clock":
+        from chess_app.clock_tools import CLOCK_FEATURES
+        from chess_app.engine_tools import EVAL_FEATURES
+        meta = {**meta,
+                "features_with_ratings": list(meta["features_with_ratings"]) + CLOCK_FEATURES + EVAL_FEATURES,
+                "features_position_only": None}
     if meta["sklearn_version"] != sklearn.__version__:
         raise RuntimeError(
             f"The live models were saved with scikit-learn {meta['sklearn_version']}, "
@@ -158,11 +175,13 @@ def load_bundle(path_prefix=MODELS_DIR, models="baseline"):
     with_ratings_file, position_only_file = MODEL_FILES[models]
     bundle = {
         "with_ratings": joblib.load(folder / with_ratings_file),
-        "position_only": joblib.load(folder / position_only_file),
+        "position_only": joblib.load(folder / position_only_file) if position_only_file else None,
         "meta": meta,
     }
     for key in ("with_ratings", "position_only"):
         model = bundle[key]
+        if model is None:
+            continue
         if [int(c) for c in model.classes_] != [0, 1, 2]:
             raise ValueError(f"The {key} model's labels are not 0, 1, 2.")
         ordered_features(pd.DataFrame(columns=meta[f"features_{key}"]), meta[f"features_{key}"], model)
@@ -192,14 +211,18 @@ def predict_curve(moves_text, white_rating=None, black_rating=None, bundle=None,
 
     Uses the with-ratings model when both ratings are given, otherwise the
     position-only model. Raises ValueError for empty or illegal moves.
-    Neither model uses the time control or the rated flag.
+    Neither model uses the time control or the rated flag. The
+    engine-and-clock bundle has no position-only model, so it raises
+    ValueError without both ratings.
 
     Clock models (a bundle from load_bundle(models="clock")): clock_info is
     a dict with "clocks" (the seconds left after each half-move, from
     clock_tools.parse_clocks of the move text) and "base_seconds" and
     "increment_seconds" (from the TimeControl header). The clock features at
     each ply are clock_tools.clock_features, exactly as in training (missing
-    values stay NaN). The clock-free models take no time-control input.
+    values stay NaN). The clock-free models take no time-control input. The
+    engine-and-clock model (load_bundle(models="engine_clock")) takes both
+    clock_info and eval_info.
 
     Engine models (a bundle from load_bundle(models="engine")): eval_info
     is a dict with "pawns" and "mates", one value per half-move (index 0 is
@@ -230,6 +253,8 @@ def predict_curve(moves_text, white_rating=None, black_rating=None, bundle=None,
     meta = bundle["meta"]
     use_ratings = white_rating is not None and black_rating is not None
     model = bundle["with_ratings"] if use_ratings else bundle["position_only"]
+    if model is None:
+        raise ValueError("This model needs both ratings.")
     feature_names = meta["features_with_ratings" if use_ratings else "features_position_only"]
     # Only the ratings are passed; the time-control columns stay empty and
     # are not among either model's features.

@@ -62,10 +62,10 @@ ENGINE_NAMES = {
     "current app model, with ratings": "Large, with ratings (no engine)",
     "current app model, position only": "Large, position only (no engine)",
     "control: with ratings, retrained on analysed games (no eval)": "With ratings, retrained on analysed games (no engine)",
-    "eval + ratings": "With ratings plus engine (in the app with an engine)",
+    "eval + ratings": "With ratings plus engine (in the app with an engine, no clock times)",
     "eval + position only": "Position only plus engine (in the app with an engine)",
     "eval small (eval, ratings, ply)": "Engine, ratings and ply only",
-    "eval + ratings + clock": "With ratings, engine and clock (not in the app)",
+    "eval + ratings + clock": "With ratings, engine and clock (in the app with an engine and clock times)",
 }
 OPPOSITE = "material and engine point opposite ways"
 
@@ -237,6 +237,10 @@ def render():
                      f"winner {old['accuracy']:.0%} of the time and "
                      f"{names['eval + ratings']} {new['accuracy']:.0%}.")
         show_image("engine_curve.png", "Log loss by ply on October 2021, with and without the engine evaluation")
+        st.write("With an engine evaluation, clock times and both ratings, the app uses the model "
+                 "with the engine and the clock. Almost all of its gain over the engine model with "
+                 "ratings comes from games decided on time; in games that do not end on time the "
+                 "two score about the same.")
 
     st.subheader(SECTIONS["chesscom"])
     st.write("This is one player's games, all as White. It is not a general result for Chess.com.")
