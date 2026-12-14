@@ -16,7 +16,7 @@ All measured on 19,978 Lichess games from October 2021 that the models never saw
 | **Move by move**, from the position and ratings | **60%** |
 | **Move by move, with clock times** | **64%** |
 
-**With Stockfish's evaluation as an input** (new), on 10,000 October 2021 games that had been analysed on Lichess: 65% against 60% for the model without it, and 68% against 46% in positions where material and the engine disagree, such as after a sacrifice. See [Engine evaluation](docs/details.md#engine-evaluation).
+**With Stockfish's evaluation as an input**, on 10,000 October 2021 games that had been analysed on Lichess: 65% against 60% for the model without it, and 68% against 46% in positions where material and the engine disagree, such as after a sacrifice. **With the evaluation and the clock times together** (new in the app), 67% on the same games (log loss 0.684 against 0.718 for the engine model alone); the gain comes from games decided on time. See [Engine evaluation](docs/details.md#engine-evaluation).
 
 The before-the-game number is counted per game. The move-by-move numbers are counted over positions from move 3 to move 60. Most games are between players with similar ratings, which is hard to call, so 54% is close to what ratings alone allow. With a gap of more than 400 points it is 86%.
 
@@ -31,7 +31,7 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-The app opens at http://localhost:8501. For the engine evaluation in the Move by move tab, install [Stockfish](https://stockfishchess.org/download/) and put it on the PATH, or set `STOCKFISH_PATH` to the binary (Streamlit Community Cloud and the Docker image install it for you). Without it, the tab still works with the models that have no engine.
+The app opens at http://localhost:8501. For the engine evaluation in the Move by move tab, install [Stockfish](https://stockfishchess.org/download/) and put it on the PATH, or set `STOCKFISH_PATH` to the binary (Streamlit Community Cloud and the Docker image install it for you). Without it, the tab still works with the models that have no engine. A game with an engine evaluation, a clock time on every move and both ratings gets the model that uses all three.
 
 Or with Docker:
 

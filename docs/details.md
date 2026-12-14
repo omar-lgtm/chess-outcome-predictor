@@ -27,7 +27,7 @@ Contents:
 
 - **Before the game.** Enter two ratings and see the probabilities of a white win, a draw and a black win from a logistic regression on the rating gap, trained on 99,887 rated Lichess games from May and June 2021.
 - **Your games.** Upload a PGN export from Lichess or Chess.com. The app predicts each game's expected score from the rating gap and shows where you score clearly above or below that, by opening, time control and year. A "Data quality" expander lists checks on the uploaded file (missing ratings, duplicates, gaps in the dates and similar), each marked ok, note or warning. Below the report, **Your odds against an opponent** gives three answers side by side: the general model, a personal curve fitted on your own games with a likely range, and your actual record in past games with a similar rating gap.
-- **Move by move.** Paste a move list or a PGN (or load the Opera Game as an example). The app shows a stacked chart of the three probabilities for every ply, the board at any ply, the three biggest swings in the estimate, and the three groups of features (material, mobility, king safety and so on) the model leaned on most at the chosen ply. The models behind it were trained on about 100,000 rated Lichess games from May and June 2021, mostly bullet and blitz. If every move of the pasted game has a clock time (`[%clk]` comments) and the TimeControl header is readable, the tab uses the clock model, which also sees the time left on each clock; otherwise it falls back to the clock-free model and says why in one sentence. An "Example with clock times" button loads a made-up game with made-up clock times.
+- **Move by move.** Paste a move list or a PGN (or load the Opera Game as an example). The app shows a stacked chart of the three probabilities for every ply, the board at any ply, the three biggest swings in the estimate, and the three groups of features (material, mobility, king safety and so on) the model leaned on most at the chosen ply. The models behind it were trained on about 100,000 rated Lichess games from May and June 2021, mostly bullet and blitz. If every move of the pasted game has a clock time (`[%clk]` comments) and the TimeControl header is readable, the tab uses the clock model, which also sees the time left on each clock; otherwise it falls back to the clock-free model and says why in one sentence. With an engine evaluation (see [Engine evaluation](#engine-evaluation)), the tab uses the engine models instead, and for a game that also has clock times and both ratings, the model with the engine and the clock together. An "Example with clock times" button loads a made-up game with made-up clock times.
 - **How accurate is it?** A short summary, then the results tables below, read from the files in `results/`.
 
 ## Pre-game model
@@ -236,10 +236,10 @@ The live models only see material and simple position features, so they are too 
 | Large, with ratings (no engine; in the app before) | 0.7875 | 0.4951 | 0.6004 | 0.0195 |
 | Large, position only (no engine; in the app before) | 0.7644 | 0.4781 | 0.6068 | 0.0227 |
 | Control: with ratings, retrained on analysed games (no engine) | 0.7470 | 0.4677 | 0.6192 | 0.0089 |
-| **With ratings plus engine (in the app)** | **0.7175** | **0.4446** | **0.6491** | **0.0060** |
+| **With ratings plus engine (in the app without clock times)** | **0.7175** | **0.4446** | **0.6491** | **0.0060** |
 | **Position only plus engine (in the app)** | **0.7305** | **0.4533** | **0.6385** | **0.0063** |
 | Engine, ratings and ply only | 0.7215 | 0.4463 | 0.6487 | 0.0063 |
-| With ratings, engine and clock (not in the app) | 0.6836 | 0.4206 | 0.6708 | 0.0057 |
+| **With ratings, engine and clock (in the app with clock times)** | **0.6836** | **0.4206** | **0.6708** | **0.0057** |
 
 Paired bootstrap by game (10,000 games), log loss, negative means the first is better:
 
@@ -261,7 +261,29 @@ Paired bootstrap by game (10,000 games), log loss, negative means the first is b
 
 The gain grows with the game: in log loss it is −0.050 at plies 5 to 20 and −0.08 to −0.09 from ply 45 on. The engine does not help on **games that end on time** (0.7987 against the control's 0.7866): a good position does not stop a player losing on the clock. The clock does, which is why the model with both the engine and the clock is the best here.
 
-**In the app.** The Move by move tab uses the engine models when it has an evaluation for each move: from the game's own `[%eval]` comments if at least 90% of its moves carry one (the same source as the training data), otherwise from a local Stockfish run for 0.05 seconds per position. On Streamlit Community Cloud, `packages.txt` installs the Debian `stockfish` package; the Docker image installs it too. Without either, the tab uses the models without an engine, as before, and says so. A checkbox turns the engine off. With an engine, the clock models are not used (the model with both was only an experiment).
+**In the app.** The Move by move tab uses the engine models when it has an evaluation for each move: from the game's own `[%eval]` comments if at least 90% of its moves carry one (the same source as the training data), otherwise from a local Stockfish run for 0.05 seconds per position. On Streamlit Community Cloud, `packages.txt` installs the Debian `stockfish` package; the Docker image installs it too. Without either, the tab uses the models without an engine, as before, and says so. A checkbox turns the engine off. When the game also has clock times the clock model can use (a `[%clk]` on every move and a readable TimeControl) and both ratings are given, the tab uses the model with ratings, engine and clock (`live_model_engine_clock_with_ratings.joblib`, the same file that was scored above). That model has no position-only version, so without ratings the tab uses the position-only engine model and says the clock times are left out.
+
+**Engine and clock together against the engine alone.** `python -m experiments.engine_eval_experiments clock-compare` loads the two with-ratings engine models through the app's own `load_bundle` (so its feature lists and order checks are used) and scores them on the same 10,000 October games (results in `docs/results/engine_clock_results.csv`). It reproduces the final test exactly. 9,963 of the 10,000 games have a clock on every scored position and a known base time, so the app would give them the clock model; on those, the difference is the same.
+
+| Slice | Positions | Engine + ratings | Engine + ratings + clock |
+| --- | --- | --- | --- |
+| All | 122,371 | 0.7175 (65%) | **0.6836 (67%)** |
+| Games the app gives the clock model | 121,948 | 0.7177 (65%) | **0.6841 (67%)** |
+| Bullet | 22,300 | 0.7248 (62%) | **0.6277 (69%)** |
+| Blitz | 62,075 | 0.7304 (65%) | **0.7079 (66%)** |
+| Rapid | 34,476 | 0.6949 (66%) | **0.6805 (67%)** |
+| Classical | 3,213 | 0.6663 (69%) | **0.6445 (71%)** |
+| Games that end on time | 30,372 | 0.7987 (56%) | **0.6596 (66%)** |
+| Games that do not end on time | 91,999 | 0.6907 (68%) | 0.6915 (67%) |
+
+Log loss (accuracy). Paired bootstrap by game, log loss, engine and clock minus engine alone: −0.0328 (95% range −0.0360 to −0.0295) on all games, −0.0326 (−0.0359 to −0.0292) on the games the app gives the clock model. The gain grows with the game (−0.009 at plies 5 to 20, −0.023 at 25 to 40, −0.055 to −0.078 from ply 45) and comes almost entirely from games decided on time: on games that do not end on time the two models score the same. It is largest in bullet and small in rapid and classical.
+
+The training and test evaluations are Lichess's; in the app they usually come from a quick Stockfish. On the 300 engine-check games (3,848 positions), with Stockfish 19 at the app's 0.05 s per position in place of the Lichess evaluations, the clock still helps as much:
+
+| Evaluation source | Engine + ratings | Engine + ratings + clock |
+| --- | --- | --- |
+| Lichess `[%eval]` | 0.6885 (66%) | **0.6613 (66%)** |
+| Stockfish 19, 0.05 s (the app) | 0.6916 (66%) | **0.6649 (66%)** |
 
 **Caveats.**
 
@@ -275,6 +297,7 @@ The gain grows with the game: in log loss it is −0.050 at plies 5 to 20 and �
   | Stockfish 19, 0.1 s | 0.6914 | 0.7178 | 0.992 | 0.52 pawns |
 
   Log loss on the same 3,848 positions; the current model without an engine scores 0.7772 there. The app's 0.05 s gives up 0.0035 of the 0.089 gain, and doubling it to 0.1 s wins back only 0.0006, so the app keeps 0.05 s. In the Opera Game with a 0.05 s evaluation, the engine model gives White 0.90 after 16.Qb8+ (the model without an engine: 0.49).
+- **The clock model needs ratings and clocks.** Without both ratings, or without a clock on every move, the tab falls back to an engine model without the clock. Clock times typed by hand or from another site's format are read only if they are `[%clk h:mm:ss]` comments.
 - **Analysed games only.** The engine models were trained and tested on games someone chose to analyse. They are 50% blitz, 28% rapid and 20% bullet, with 3% draws.
 - **One test month, one site**, as for the other live models.
 
@@ -326,8 +349,8 @@ The gain grows with the game: in log loss it is −0.050 at plies 5 to 20 and �
 - **Purpose.** Estimate the chances of a white win, a draw and a black win before a game (from ratings) and during a game (from the position), for learning and curiosity.
 - **Training data.** Pre-game: 99,887 rated Lichess games from May and June 2021, one row per game. Live (in the app): the same 99,887 games, 1,246,076 positions, one every 5 plies from ply 5 to 120, mostly bullet and blitz. Both come from the Hugging Face copy of the Lichess database. The first models (baselines) used the Kaggle dataset [Chess Game Dataset (Lichess)](https://www.kaggle.com/datasets/datasnaek/chess): 19,113 unique games for the first pre-game model, 219,312 positions from 18,795 games for the first live models.
 - **Features.** Pre-game: the rating gap (white minus black). Live: material and piece counts, castling rights and king position, development, centre control, mobility, pawn structure (doubled, isolated and passed pawns), check, and pieces attacked but not defended, plus the ply number (47 features), and optionally the rating gap and both ratings (50 features). The clock models add the ten clock features described in "Clock features". No "rated" flag, and the clock-free models use no time control or clock.
-- **Models** (all in [`models/`](../models/)). Pre-game: logistic regression (`pregame_model.joblib`, made by `experiments/train_pregame_model.py`). Live, in the app: gradient boosting with learning rate 0.05, chosen on June 2021 with models trained on May 2021 and refit on both months (`live_model_large_with_ratings.joblib`, `live_model_large_position_only.joblib`, settings in `live_model_meta.json`). For games with clock times: the same set-up with the clock features (`live_model_clock_with_ratings.joblib`, `live_model_clock_position_only.joblib`, typical clock values in `live_model_baselines_clock.json`). With an engine evaluation: the same set-up with the two engine features, trained on analysed games (`live_model_engine_with_ratings.joblib`, `live_model_engine_position_only.joblib`, typical values in `live_model_baselines_engine.json`, made by `experiments/engine_eval_experiments.py`). Baselines used by the experiments: the first pre-game model (`pregame_model_kaggle.joblib`) and the first live models (`live_model_with_ratings.joblib`, `live_model_position_only.joblib`).
-- **Metrics.** Pre-game, on October 2021 (per game): accuracy 0.5417, log loss 0.8136. Live, on October 2021 (per position): log loss 0.7924 with ratings and 0.8073 position only, calibration error 0.0045 and 0.0044; with the clock features, 0.7385 and 0.7509. On analysed October 2021 games, with the engine evaluation: 0.7175 with ratings and 0.7305 position only (against 0.7875 and 0.7644 without).
+- **Models** (all in [`models/`](../models/)). Pre-game: logistic regression (`pregame_model.joblib`, made by `experiments/train_pregame_model.py`). Live, in the app: gradient boosting with learning rate 0.05, chosen on June 2021 with models trained on May 2021 and refit on both months (`live_model_large_with_ratings.joblib`, `live_model_large_position_only.joblib`, settings in `live_model_meta.json`). For games with clock times: the same set-up with the clock features (`live_model_clock_with_ratings.joblib`, `live_model_clock_position_only.joblib`, typical clock values in `live_model_baselines_clock.json`). With an engine evaluation: the same set-up with the two engine features, trained on analysed games (`live_model_engine_with_ratings.joblib`, `live_model_engine_position_only.joblib`, typical values in `live_model_baselines_engine.json`, made by `experiments/engine_eval_experiments.py`). With an engine evaluation, clock times and both ratings: the same set-up with the clock and engine features together (`live_model_engine_clock_with_ratings.joblib`, with ratings only). Baselines used by the experiments: the first pre-game model (`pregame_model_kaggle.joblib`) and the first live models (`live_model_with_ratings.joblib`, `live_model_position_only.joblib`).
+- **Metrics.** Pre-game, on October 2021 (per game): accuracy 0.5417, log loss 0.8136. Live, on October 2021 (per position): log loss 0.7924 with ratings and 0.8073 position only, calibration error 0.0045 and 0.0044; with the clock features, 0.7385 and 0.7509. On analysed October 2021 games, with the engine evaluation: 0.7175 with ratings and 0.7305 position only (against 0.7875 and 0.7644 without); with the engine evaluation and the clock, 0.6836 with ratings.
 - **Intended use.** Exploring how ratings and simple position features relate to results, and looking back at a finished game.
 - **Limitations.** No tactical search, no draw prediction, ratings from one site and one period, the clock only when every move has a clock time, the clock models untested outside Lichess, poor calibration of the clock-free models on games that end on time, poor calibration on another site's ratings, and less data for long games.
 - **Must not be used for.** Betting, judging a player's strength or honesty (for example as evidence of cheating), advice during a live game, or replacing a chess engine.
@@ -385,6 +408,7 @@ python -m experiments.engine_eval_experiments select          # settings: train 
 python -m experiments.engine_eval_experiments refit           # refit on May and June, save the engine models
 python -m experiments.engine_eval_experiments final           # the one final test on October 2021
 python -m experiments.engine_eval_experiments engine-check    # needs a local Stockfish (or STOCKFISH_PATH)
+python -m experiments.engine_eval_experiments clock-compare   # the app's engine models with and without the clock
 ```
 
 The settings grid takes about 45 minutes on a laptop. Each script writes its results table and chart to `docs/results/`. The `refit` steps also save the "with time control" model variants, which only the experiments use; they are git-ignored. The neural network (`experiments.nn_tools`, `experiments.nn_experiments`, needs torch), calibration (`experiments.calibration_experiments`) and error analysis (`experiments.error_analysis`) scripts follow the same pattern; their docstrings list their steps.

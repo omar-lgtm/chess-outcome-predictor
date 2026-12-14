@@ -19,6 +19,7 @@ Stages, so October is scored only once, after the models are fixed:
     python -m experiments.engine_eval_experiments refit           # refit on May plus June, save the models
     python -m experiments.engine_eval_experiments final           # the one final test
     python -m experiments.engine_eval_experiments engine-check    # needs a local Stockfish (see below)
+    python -m experiments.engine_eval_experiments clock-compare   # the app's two engine models (see below)
 
 The models compared on the October test:
     the current app models (large, with ratings / position only, 100,000 random games, no eval);
@@ -26,19 +27,31 @@ The models compared on the October test:
         so the gain from the eval is not confused with the change of training games;
     eval + ratings, eval + position only (the new app models);
     eval small: only the eval, the ratings and the ply;
-    eval + ratings + clock.
+    eval + ratings + clock (in the app since the clock-compare stage, for games with
+        clock times and both ratings).
 
 engine-check: the app cannot read Lichess's evaluations for a pasted game
 that was never analysed, so it runs Stockfish for a short time per position.
 This stage scores the eval model on a sample of October positions twice, with
 the Lichess evaluations and with a local Stockfish at a few think times,
-to see how much is lost. Set STOCKFISH_PATH if stockfish is not on the PATH.
+to see how much is lost.
+
+clock-compare: the app's engine-and-clock model against its eval + ratings
+model, both loaded with live_model_tools.load_bundle (so the app's feature
+lists and order guards are used), on the same October test games: all of
+them, the games the app would give the clock model (a clock on every scored
+position and a known base time), by ply band, time group and termination,
+with a paired bootstrap by game. Then the same two models on the engine-check
+games with a local Stockfish at the app's think time instead of the Lichess
+evaluations (skipped if no Stockfish is found). Writes
+docs/results/engine_clock_results.csv. Set STOCKFISH_PATH if stockfish is not on the PATH.
 
 Every feature is known at the ply it describes (the evaluation is of the
 position after that move). The result and the way the game ended are never
 features. Writes data/biglichess/engine_parts/, data/biglichess/engine_*.json,
 models/live_model_engine_*.joblib, docs/results/engine_results.csv,
-docs/results/engine_curve.png and docs/results/engine_check_results.csv.
+docs/results/engine_curve.png, docs/results/engine_check_results.csv and
+docs/results/engine_clock_results.csv.
 """
 
 import json
@@ -80,9 +93,11 @@ REFIT_FILE = DATA / "engine_refit.json"
 RESULTS_PATH = RESULTS_DIR / "engine_results.csv"
 CURVE_PATH = RESULTS_DIR / "engine_curve.png"
 CHECK_PATH = RESULTS_DIR / "engine_check_results.csv"
+CLOCK_COMPARE_PATH = RESULTS_DIR / "engine_clock_results.csv"
 BASELINES_PATH = MODELS_DIR / "live_model_baselines_engine.json"
 APP_MODEL_FILES = {"eval_ratings": MODELS_DIR / "live_model_engine_with_ratings.joblib",
-                   "eval_position": MODELS_DIR / "live_model_engine_position_only.joblib"}
+                   "eval_position": MODELS_DIR / "live_model_engine_position_only.joblib",
+                   "eval_ratings_clock": MODELS_DIR / "live_model_engine_clock_with_ratings.joblib"}
 SPLITS = {"2021-05": ("train", 20000, 21), "2021-06": ("train", 20000, 22),
           "2021-10": ("test", 10000, 41)}
 CHUNK = 5000
@@ -478,13 +493,120 @@ def engine_check():
     print(f"\nSaved {CHECK_PATH}")
 
 
+# --- The app's engine-and-clock model against its eval + ratings model ---------------------------
+
+APP_PAIR = {"eval_ratings": "engine", "eval_ratings_clock": "engine_clock"}   # variant -> load_bundle set
+
+
+def app_proba(rows, bundles):
+    """Probabilities (CLASSES order) of the app's two with-ratings engine models."""
+    from chess_app.live_model_tools import ordered_features as guard
+    out = {}
+    for key, bundle in bundles.items():
+        names = bundle["meta"]["features_with_ratings"]
+        model = bundle["with_ratings"]
+        out[key] = model_proba(model, guard(rows, names, model).astype(float))
+    return out
+
+
+def clock_compare():
+    from chess_app.live_model_tools import load_bundle
+    bundles = {key: load_bundle(models=name) for key, name in APP_PAIR.items()}
+    for key, bundle in bundles.items():
+        if bundle["meta"]["features_with_ratings"] != variants()[key]:
+            raise SystemExit(f"STOP: the app's {key} features differ from the experiment's.")
+    test = load("test")
+    if set(test["month"]) != {"2021-10"}:
+        raise SystemExit("STOP: the test set is not October 2021.")
+    y = test["winner"].to_numpy()
+    proba = app_proba(test, bundles)
+    # Games the app would give the clock model: a clock on every scored
+    # position (both sides, ply 5 on) and a known base time.
+    clocked = test.groupby("game_idx")[["white_clock", "black_clock"]].transform(
+        lambda s: s.notna().all()).all(axis=1)
+    routed = (clocked & (test["base_seconds"] > 0)).to_numpy()
+    band = pd.cut(test["ply"], [0, 20, 40, 60, 90, 120], labels=[b for b, _, _ in BANDS])
+    slices = [("overall", "all", np.ones(len(test), bool)),
+              ("overall", "games the app gives the clock model", routed)]
+    slices += [("ply band", b, (band == b).to_numpy()) for b, _, _ in BANDS]
+    slices += [("time group", g, (test["time_group"] == g).to_numpy())
+               for g in ("bullet", "blitz", "rapid", "classical")]
+    slices += [("termination", "ends on time", test["ends_on_time"].to_numpy()),
+               ("termination", "does not end on time", ~test["ends_on_time"].to_numpy())]
+    out = []
+    print(f"October 2021 analysed games: {test['game_idx'].nunique()} games, {len(test)} positions; "
+          f"{test.loc[routed, 'game_idx'].nunique()} games would get the clock model")
+    for slice_type, label, mask in slices:
+        for key in APP_PAIR:
+            out.append({"evals": "Lichess [%eval]", "slice_type": slice_type, "slice": label,
+                        "model": NAMES[key], "n_games": int(test.loc[mask, "game_idx"].nunique()),
+                        "n_positions": int(mask.sum()), **slice_scores(y[mask], proba[key][mask])})
+    show = pd.DataFrame(out).round(4)
+    print(show.drop(columns="evals").to_string(index=False))
+
+    a, b = "eval_ratings_clock", "eval_ratings"
+    for label, mask in (("all", np.ones(len(test), bool)), ("games the app gives the clock model", routed)):
+        per_game = pd.DataFrame({"game": test.loc[mask, "game_idx"].to_numpy()})
+        for key in APP_PAIR:
+            per_game[f"ll {key}"] = per_game_log_loss(y[mask], proba[key][mask])
+            per_game[f"br {key}"] = per_row_brier(y[mask], proba[key][mask])
+        per_game = per_game.groupby("game").mean()
+        for metric, prefix in (("log loss", "ll"), ("Brier", "br")):
+            r = paired_bootstrap(per_game[f"{prefix} {a}"].to_numpy(), per_game[f"{prefix} {b}"].to_numpy())
+            print(f"{label}: {NAMES[a]} minus {NAMES[b]}, {metric}: {r['mean_diff']:+.4f} "
+                  f"(95% range {r['low']:+.4f} to {r['high']:+.4f}; negative = the clock model is better)")
+            out.append({"evals": "Lichess [%eval]", "slice_type": "bootstrap", "slice": f"{metric}, {label}",
+                        "model": f"{NAMES[a]} minus {NAMES[b]}", "n_games": len(per_game),
+                        "diff": r["mean_diff"], "diff_low": r["low"], "diff_high": r["high"]})
+
+    # The same games as the engine check, with a quick local Stockfish.
+    path = find_stockfish()
+    if path is None:
+        print("\nNo Stockfish found: the quick-Stockfish part is skipped (set STOCKFISH_PATH).")
+    else:
+        version = stockfish_version(path)
+        games = pd.concat(pd.read_parquet(p) for p in sorted(GAMES_DIR.glob("test_*.parquet")))
+        san = games.set_index("game_idx")["san"]
+        chosen = np.random.default_rng(SEED).choice(test["game_idx"].unique(), CHECK_GAMES, replace=False)
+        rows = test[test["game_idx"].isin(chosen)].reset_index(drop=True)
+        local = rows.copy()
+        start = time.perf_counter()
+        for game_idx, group in rows.groupby("game_idx"):
+            for attempt in range(3):     # an engine start can time out on a busy machine
+                try:
+                    values = local_eval_columns(parse_moves(san[game_idx]), list(group["ply"]),
+                                                THINK_TIME, path)
+                    break
+                except TimeoutError:
+                    if attempt == 2:
+                        raise
+                    print(f"  engine start timed out on game {game_idx}, retrying", flush=True)
+            for index, ply in zip(group.index, group["ply"]):
+                for name in EVAL_FEATURES:
+                    local.at[index, name] = values[ply][name]
+        print(f"\n{version} at {THINK_TIME:g} s on {len(chosen)} October games ({len(rows)} positions), "
+              f"{time.perf_counter() - start:.0f} s")
+        y_rows = rows["winner"].to_numpy()
+        for evals, table in (("Lichess [%eval]", rows), (f"{version}, {THINK_TIME:g} s", local)):
+            p = app_proba(table, bundles)
+            for key in APP_PAIR:
+                out.append({"evals": evals, "slice_type": "engine check", "slice": f"{CHECK_GAMES} games",
+                            "model": NAMES[key], "n_games": CHECK_GAMES, "n_positions": len(rows),
+                            **slice_scores(y_rows, p[key])})
+                print(f"  {evals:28s} {NAMES[key]:24s} log loss {out[-1]['log_loss']:.4f}  "
+                      f"accuracy {out[-1]['accuracy']:.4f}")
+    pd.DataFrame(out).round(4).to_csv(CLOCK_COMPARE_PATH, index=False)
+    print(f"\nSaved {CLOCK_COMPARE_PATH}")
+
+
 if __name__ == "__main__":
     pd.set_option("display.width", 240)
-    stages = {"select": select, "refit": refit, "final": final, "engine-check": engine_check}
+    stages = {"select": select, "refit": refit, "final": final, "engine-check": engine_check,
+              "clock-compare": clock_compare}
     if len(sys.argv) == 3 and sys.argv[1] == "build":
         build(sys.argv[2])
     elif len(sys.argv) == 2 and sys.argv[1] in stages:
         stages[sys.argv[1]]()
     else:
         raise SystemExit("Usage: python -m experiments.engine_eval_experiments "
-                         "build MONTH | select | refit | final | engine-check")
+                         "build MONTH | select | refit | final | engine-check | clock-compare")

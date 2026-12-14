@@ -20,6 +20,7 @@ COPY models/pregame_model.joblib \
      models/live_model_large_with_ratings.joblib models/live_model_large_position_only.joblib \
      models/live_model_clock_with_ratings.joblib models/live_model_clock_position_only.joblib \
      models/live_model_engine_with_ratings.joblib models/live_model_engine_position_only.joblib \
+     models/live_model_engine_clock_with_ratings.joblib \
      models/live_model_meta.json models/live_model_baselines.json models/live_model_baselines_clock.json \
      models/live_model_baselines_engine.json \
      models/

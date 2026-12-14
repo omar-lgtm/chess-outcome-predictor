@@ -77,6 +77,11 @@ def load_engine_baselines():
     return {**load_baselines(), **load_baselines(ENGINE_BASELINES_FILE)}
 
 
+def load_engine_clock_baselines():
+    """The medians for the engine-and-clock model: every live, clock and engine feature."""
+    return {**load_clock_baselines(), **load_baselines(ENGINE_BASELINES_FILE)}
+
+
 def feature_groups(feature_names):
     """{label: [feature names]} for the groups present in feature_names."""
     groups = {}
